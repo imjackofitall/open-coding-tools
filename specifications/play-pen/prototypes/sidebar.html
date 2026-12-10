@@ -60,6 +60,23 @@ body { background: var(--paper-shade); color: var(--ink); font: 1rem/1.45 var(--
 a { color: inherit; }
 button { font: inherit; color: inherit; }
 code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; background: var(--paper); font: .85em var(--mono); }
+  .status { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+  .status > i { flex: none; width: .7rem; height: .7rem; border-radius: 50%; box-sizing: border-box; display: grid; place-items: center; font: 700 .5rem/1 sans-serif; font-style: normal; color: #fff; }
+  .status.working > i { border: 2px solid color-mix(in srgb, var(--lilac, #CBBEE8) 70%, transparent); border-top-color: var(--ink, #26313D); animation: status-spin .9s linear infinite; }
+  .status.parked > i { background: var(--ink-faint, #A6B0BA); }
+  .status.parked > i::before { content: "॥"; font-size: .45rem; }
+  @keyframes status-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .status.working > i { animation: none; } }
+  .play-pen-sidebar .row.cook { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); align-items: center; column-gap: .8rem; }
+  .cook-avatar { position: relative; width: 1.5rem; height: 1.5rem; }
+  .cook-avatar .chip-badge { display: block; width: 100%; height: 100%; }
+  .cook-label { display: grid; gap: .1rem; min-width: 0; }
+  .play-pen-sidebar .brand { display: flex; align-items: center; gap: .5rem; }
+  .play-pen-sidebar .brand .app-logo { flex: none; width: 1.9rem; height: 1.9rem; }
+  .play-pen-sidebar .row.agent-row { justify-content: flex-start; align-items: center; gap: .8rem; }
+  .play-pen-sidebar .row.agent-row .hand { margin-inline-start: auto; }
+  .chat-avatar { flex: none; display: block; width: 1.5rem; height: 1.5rem; }
+  .cook-label .agent { justify-self: start; transform: scale(.8); transform-origin: left center; margin-block: -.1rem; }
 </style>
 <style>
 .play-pen-tree { --branch: 1rem; --guide: var(--ink-faint); padding: .7rem .9rem; border: 1px solid var(--ink); border-radius: .7rem; background: var(--paper); }
@@ -100,7 +117,7 @@ code { padding: 0 .3rem; border: 1px solid var(--ink); border-radius: .35rem; ba
     .play-pen-tree .tree-note { grid-column: 1 / -1; }
   }
 
-.play-pen-window, .play-pen-window-labels { display: grid; grid-template-columns: min(13.5rem, 72%) minmax(0, 1fr); inline-size: min(90rem, calc(100vw - 3rem)); margin-inline: calc((100% - min(90rem, calc(100vw - 3rem))) / 2); }
+.play-pen-window, .play-pen-window-labels { display: grid; grid-template-columns: min(15.5rem, 72%) minmax(0, 1fr); inline-size: min(90rem, calc(100vw - 3rem)); margin-inline: calc((100% - min(90rem, calc(100vw - 3rem))) / 2); }
   .play-pen-window { box-sizing: border-box; aspect-ratio: 16 / 9; grid-template-rows: minmax(0, 1fr); border: 1px solid var(--ink); border-radius: .7rem; overflow: hidden; background: var(--paper-shade); }
   .play-pen-window-labels span { padding: .3rem .85rem; color: var(--ink-soft); font: 700 .75rem var(--mono); }
   .play-pen-sidebar { min-width: 0; overflow: auto; padding: .85rem; border-inline-end: 1px solid var(--ink-faint); background: var(--paper); color: var(--ink); font: .9rem/1.4 var(--body); }
@@ -415,35 +432,129 @@ body .play-pen-window { inline-size: 100%; width: 100%; height: 100vh; aspect-ra
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="chip-cook" viewBox="0 0 128 128"><circle fill="#E8D9BC" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" cx="64" cy="64" r="59"/>
+  <ellipse cx="64" cy="104" rx="27" ry="2.5" fill="#26313D" opacity=".12"/>
+  <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.2" d="M55,70 H73 Q84,81 85,94 Q91,103 81,103 H47 Q37,103 43,94 Q44,81 55,70 Z"/>
+  <path fill="#FBD1A2" d="M56,78 Q64,82 72,78 Q73,91 64,96 Q55,91 56,78 Z M43,98 Q48,93 54,97 Q59,103 49,103 Q42,103 43,98 Z M85,98 Q80,93 74,97 Q69,103 79,103 Q86,103 85,98 Z"/>
+  <g transform="translate(64 54) scale(2.15)">
+    <path fill="#26313D" stroke="#76818D" stroke-width=".9" d="M-7,-12 C-15,-13 -17,-5 -16,4 Q-16,12 -12,13 C-7,14 -7,7 -8,0 Z M7,-12 C15,-13 17,-5 16,4 Q16,12 12,13 C7,14 7,7 8,0 Z"/>
+    <path fill="#26313D" stroke="#FBF9F1" stroke-width=".85" d="M0,-14 C-7,-14 -11,-9 -10,-2 C-10,5 -8,11 0,12 C8,11 10,5 10,-2 C11,-9 7,-14 0,-14 Z"/>
+    <path fill="#FBD1A2" d="M0,-1 C-4,-2 -8,1 -8,6 C-8,10 -4,12 0,12 C4,12 8,10 8,6 C8,1 4,-2 0,-1 Z"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="1.75" stroke-linecap="round" d="M-7,-7 Q-5,-8 -3,-6.9 M3,-6.9 Q5,-8 7,-7"/>
+    <path fill="#0A0E14" d="M-4.3,2.8 C-4.4,.5 4.4,.5 4.3,2.8 C4,4.4 1.5,6 0,6 C-1.5,6 -4,4.4 -4.3,2.8 Z"/>
+    <path fill="none" stroke="#26313D" stroke-width="1" stroke-linecap="round" d="M0,6 V8.1 M-4.1,7.8 Q-2.2,10 0,8.1 Q2.2,10 4.1,7.8"/>
+    <circle fill="#0A0E14" cx="-5.1" cy="-3.5" r="2.3"/><circle fill="#0A0E14" cx="5.1" cy="-3.5" r="2.3"/>
+    <circle fill="#FBF9F1" cx="-5.1" cy="-4" r=".95"/><circle fill="#FBF9F1" cx="5.1" cy="-4" r=".95"/>
+  </g>
+  <path fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-linejoin="round" d="M64,84 L56.5,80 Q55,84 56.5,88 Z M64,84 L71.5,80 Q73,84 71.5,88 Z"/>
+  <circle fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" cx="64" cy="84" r="2.2"/></symbol><symbol id="chip-chef" viewBox="0 0 128 128"><circle fill="#A6D3EF" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" cx="64" cy="64" r="59" style="fill:color-mix(in srgb,var(--art-chef) 38%,var(--art-paper))"/>
+  <ellipse cx="64" cy="105" rx="29" ry="2.5" fill="#26313D" opacity=".12"/>
+  <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.2" stroke-linejoin="round" d="M42,94 C28,99 23,91 24,85 Q30,92 42,87 L37,72 L46,62 L51,63 L51,45 H77 V63 L82,62 L91,72 L86,85 Q88,93 86,104 H72 L69,96 H59 L56,104 H42 Z"/>
+  <path fill="#FBD1A2" d="M53,76 Q64,81 75,76 C75,88 70,94 64,95 C58,94 53,88 53,76 Z M42,101 Q49,96 57,101 L56,104 H42 Z M71,101 Q79,96 87,101 L86,104 H72 Z"/>
+  <path fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M48,69 Q64,76 80,69 L82,76 Q64,85 46,76 Z"/>
+  <path fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-linejoin="round" d="M64,79 L56.5,75 Q55,79 56.5,83 Z M64,79 L71.5,75 Q73,79 71.5,83 Z"/>
+  <circle fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" cx="64" cy="79" r="2.2"/>
+  <defs>
+    <g id="chip-chef-chiperus-portrait-head">
+      <path fill="#26313D" stroke="#76818D" stroke-width="1.1" d="M-8,-8 C-15,-11 -16,-2 -15,7 Q-15,17 -11,17 Q-7,17 -7,9 Z M8,-8 C15,-11 16,-2 15,7 Q15,17 11,17 Q7,17 7,9 Z"/>
+      <path fill="#26313D" stroke="#FBF9F1" stroke-width=".9" d="M-10,-2 C-10,-9 -6,-13 0,-13 C6,-13 10,-9 10,-2 C10,7 7,12 0,13 C-7,12 -10,7 -10,-2 Z"/>
+      <path fill="#FBD1A2" d="M0,2 C-5,-1 -8,2 -8,7 Q-8,12 0,13 Q8,12 8,7 C8,2 5,-1 0,2 Z"/>
+      <path fill="#0A0E14" d="M-3.5,3.7 Q0,1.5 3.5,3.7 Q4.2,5.3 0,7 Q-4.2,5.3 -3.5,3.7 Z"/>
+    </g>
+  </defs>
+  <g transform="translate(36,58) scale(1.08)">
+    <use href="#chip-chef-chiperus-portrait-head"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7.5 Q-5,-10 -2.5,-7.7 M2.6,-5.5 Q5,-6 7,-5.3"/>
+    <circle fill="#0A0E14" cx="-4.3" cy="-2.6" r="1.9"/><circle fill="#FBF9F1" cx="-4.7" cy="-3.2" r=".75"/>
+    <path fill="none" stroke="#FBF9F1" stroke-width="1" stroke-linecap="round" d="M2.8,-2.5 Q4.4,-1.7 6.1,-2.5"/>
+    <path fill="none" stroke="#26313D" stroke-width=".95" stroke-linecap="round" d="M0,6.4 V8 Q-2.1,9.1 -3.4,8.5 M0,8 Q1.7,9.4 4.4,8.1"/>
+  </g>
+  <g transform="translate(92,58) scale(1.08)">
+    <use href="#chip-chef-chiperus-portrait-head"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="2" stroke-linecap="round" d="M-7,-7 Q-5,-9 -2.4,-7.6 M2.4,-7.6 Q5,-9 7,-7"/>
+    <circle fill="#0A0E14" cx="-4.4" cy="-2.6" r="2.1"/><circle fill="#0A0E14" cx="4.4" cy="-2.6" r="2.1"/>
+    <circle fill="#FBF9F1" cx="-4.7" cy="-3.4" r="1.05"/><circle fill="#FBF9F1" cx="4.1" cy="-3.4" r="1.05"/>
+    <ellipse fill="#26313D" cx="0" cy="9.6" rx="1.4" ry="1"/>
+  </g>
+  <g transform="translate(64,39) scale(1.24)">
+    <use href="#chip-chef-chiperus-portrait-head"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="2.1" stroke-linecap="round" d="M-7,-7.1 L-2.6,-5.5 M2.6,-5.5 L7,-7.1"/>
+    <ellipse fill="#0A0E14" cx="-4.4" cy="-2.2" rx="2.15" ry="1.45"/><ellipse fill="#0A0E14" cx="4.4" cy="-2.2" rx="2.15" ry="1.45"/>
+    <circle fill="#FBF9F1" cx="-4.3" cy="-2.5" r=".68"/><circle fill="#FBF9F1" cx="4.3" cy="-2.5" r=".68"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.05" stroke-linecap="round" d="M0,6.4 V8.2 M-4.2,9 Q0,7.7 4.2,9"/>
+  </g></symbol><symbol id="chip-warden" viewBox="0 0 128 128"><circle fill="#F1EDDF" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" cx="64" cy="64" r="59"/>
+  <g transform="translate(64,62)">
+    <ellipse cx="0" cy="44" rx="34" ry="2.5" fill="#26313D" opacity=".12"/>
+    <path fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M-13,5 Q-27,8 -30,24 C-41,28 -43,38 -32,42 Q-19,47 0,40 Q19,47 32,42 C43,38 41,28 30,24 Q27,8 13,5 Z"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M-31,27 Q-12,26 0,40 M31,27 Q14,27 0,40 M-27,37 Q-14,35 -6,37 M23,36 Q14,34 8,37"/>
+    <path fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M-19,10 Q-28,14 -26,24 Q-20,29 -10,24 L-12,19 M19,10 Q28,14 26,24 Q20,29 10,24 L12,19"/>
+    <path fill="#FBD1A2" stroke="#26313D" stroke-width="1.4" d="M-14,20 Q-7,18 -6,22 Q-10,27 -16,24 Z M14,20 Q7,18 6,22 Q10,27 16,24 Z"/>
+    <path fill="#26313D" stroke="#76818D" stroke-width="1.3" d="M-15,-36 C-25,-38 -28,-27 -27,-13 C-26,-2 -24,6 -19,5 Q-12,5 -13,-9 Z M15,-36 C25,-38 28,-27 27,-13 C26,-2 24,6 19,5 Q12,5 13,-9 Z"/>
+    <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.15" d="M-18,-20 C-20,-32 -11,-43 0,-43 C11,-43 20,-32 18,-20 C18,-9 11,-1 0,0 C-11,-1 -18,-9 -18,-20 Z"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="fill:var(--ink-faint,var(--art-metal))" d="M-15,-15 Q-7,-11 0,-13 Q7,-11 15,-15 C17,-1 13,7 12,17 Q9,24 2,33 L0,28 L-4,32 Q-17,21 -15,-15 Z"/>
+    <path fill="#FBD1A2" d="M0,-15 C-5,-19 -12,-17 -13,-11 C-14,-6 -8,-3 -2,-6 Q0,-5 2,-6 C8,-3 14,-6 13,-11 C12,-17 5,-19 0,-15 Z"/>
+    <path fill="#0A0E14" d="M-5,-13 Q0,-16 5,-13 Q6,-11 0,-8 Q-6,-11 -5,-13 Z"/>
+    <path fill="none" stroke="#A6B0BA" stroke-width="2.2" stroke-linecap="round" d="M-13,-27 Q-9,-30 -5,-27 M5,-27 Q9,-30 13,-27 M-13,-22 Q-9,-19 -5,-22 M5,-22 Q9,-19 13,-22"/>
+    <path fill="none" stroke="#26313D" stroke-width="1.2" stroke-linecap="round" d="M-5,-6 Q0,-2 5,-6"/>
+    <path fill="none" stroke="#76818D" stroke-width="1.25" stroke-linecap="round" d="M-9,1 Q-9,12 -5,20 M-2,2 Q-4,16 0,23 M6,2 Q7,12 3,20"/>
+    <path fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-linejoin="round" d="M0,1 L-7.5,-3 Q-9,1 -7.5,5 Z M0,1 L7.5,-3 Q9,1 7.5,5 Z"/>
+    <circle fill="#CBBEE8" stroke="#26313D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" cx="0" cy="1" r="2.2"/>
+  </g></symbol><symbol id="chip-logo" viewBox="0 0 128 128"><defs>
+  <filter id="chip-logo-wob"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="3" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="chip-logo-wob2"><feTurbulence type="fractalNoise" baseFrequency="0.042" numOctaves="2" seed="21"/><feDisplacementMap in="SourceGraphic" scale="4.2" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="chip-logo-pen" filterUnits="userSpaceOnUse" x="-400" y="-400" width="900" height="900"><feTurbulence type="fractalNoise" baseFrequency="0.11" seed="3"/><feDisplacementMap in="SourceGraphic" scale="1.3" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <clipPath id="chip-logo-badge"><circle cx="64" cy="64" r="58"/></clipPath>
+</defs>
+<circle cx="66" cy="66.5" r="58" fill="#26313D" opacity=".28" filter="url(#chip-logo-wob2)"/>
+<g filter="url(#chip-logo-wob)">
+<circle cx="64" cy="64" r="58" fill="#F0E49B"/>
+<g clip-path="url(#chip-logo-badge)" stroke="#26313D" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+  <path fill="#26313D" d="M20,132 C24,108 30,90 36,70 L64,76 C68,94 78,114 90,132 Z"/>
+  <path fill="#FBD1A2" stroke="none" d="M68,100 C74,108 80,120 84,131 C75,129 67,119 63,107 Z"/>
+  <g transform="translate(46,56) rotate(-8) scale(1.45)">
+    <path fill="#26313D" stroke-width="1.6" d="M-14,2 C-15,-10 -6,-17 4,-16 C10,-15 13,-12 16,-9 C24,-7 32,-6 37,-5 C42,-4 43,4 38,6 C30,10 18,13 8,13 C-4,13 -13,10 -14,2 Z"/>
+    <path fill="#FBD1A2" stroke="none" d="M12,3 C22,4 31,4 39,4 C36,8 22,12 10,12.5 C5,12 5,5 12,3 Z"/>
+    <ellipse fill="#FBD1A2" stroke="none" cx="6.5" cy="-11.5" rx="3.6" ry="2.1" transform="rotate(-12 6.5 -11.5)"/>
+    <circle fill="#0A0E14" stroke="none" cx="8" cy="-5.5" r="3.2"/>
+    <circle fill="#FBF9F1" stroke="none" cx="9.3" cy="-6.8" r="1.1"/>
+    <ellipse fill="#F6B8C7" stroke="none" cx="11" cy="1.5" rx="3" ry="1.6" opacity=".55"/>
+    <ellipse fill="#0A0E14" stroke="none" cx="38" cy="-2.5" rx="4.4" ry="3.6"/>
+    <circle fill="#FBF9F1" stroke="none" cx="39.6" cy="-3.8" r="1"/>
+    <path filter="url(#chip-logo-pen)" fill="none" stroke-width="1.3" d="M18,8 C22,9.5 26,9 29,7"/>
+    <path filter="url(#chip-logo-pen)" fill="#26313D" stroke="#76818D" stroke-width="1.2" d="M-2,-14 C-10,-15 -17,-9 -19,0 C-21,10 -20,22 -15,28 C-12,32 -6,31 -4,27 C-1,20 1,10 1,0 C1,-6 0,-11 -2,-14 Z"/>
+  </g>
+</g>
+<circle cx="64" cy="64" r="58" fill="none" stroke="#26313D" stroke-width="2.6" filter="url(#chip-logo-pen)"/>
+</g></symbol></svg>
 <section class="play-pen-window" id="sidebar-window" aria-label="Play Pen window mockup with the sidebar on the left and empty content on the right">
   <div class="play-pen-sidebar">
-    <div class="brand">Play Pen</div>
+    <div class="brand"><svg class="app-logo" aria-hidden="true"><use href="#chip-logo"/></svg>Play Pen</div>
     <div class="row" data-entry="chipwarden"><strong>Chipwarden</strong></div>
     <div class="nest">
       <div class="row selected" data-entry="overview"><a href="#screen-01">Overview</a></div>
-      <div class="row" data-entry="chat"><a href="#screen-02">Chat</a><span class="hand" role="img" aria-label="Chipwarden replied" title="Chipwarden replied"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 8V3.5a1 1 0 0 1 2 0V7M7 7V2.5a1 1 0 0 1 2 0V7M9 7V3.5a1 1 0 0 1 2 0V8M11 8V5.5a1 1 0 0 1 2 0V10a5 5 0 0 1-5 5H7.5a4 4 0 0 1-3-1.4L2.3 11a1 1 0 0 1 1.5-1.4L5 11"/></svg></span></div>
+      <div class="row agent-row" data-entry="chat"><svg class="chat-avatar" role="img" aria-label="Chipwarden"><title>Chipwarden</title><use href="#chip-warden"/></svg><a href="#screen-02">Chat</a><span class="hand" role="img" aria-label="Chipwarden replied" title="Chipwarden replied"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 8V3.5a1 1 0 0 1 2 0V7M7 7V2.5a1 1 0 0 1 2 0V7M9 7V3.5a1 1 0 0 1 2 0V8M11 8V5.5a1 1 0 0 1 2 0V10a5 5 0 0 1-5 5H7.5a4 4 0 0 1-3-1.4L2.3 11a1 1 0 0 1 1.5-1.4L5 11"/></svg></span></div>
     </div>
     <div class="group">Kitchens</div>
     <div class="row" data-entry="plugin-studio"><strong><span aria-hidden="true">⌄ &nbsp;</span>Plugin Studio</strong><span class="run-dot" role="img" aria-label="Running" title="Running"></span></div>
     <div class="nest">
       <div class="row" data-entry="ps-overview"><a href="#screen-03">Overview</a></div>
-      <div class="row" data-entry="ps-chat"><a href="#screen-07">Chat</a></div>
+      <div class="row agent-row" data-entry="ps-chat"><svg class="chat-avatar" role="img" aria-label="Chiperus"><title>Chiperus</title><use href="#chip-chef"/></svg><a href="#screen-07">Chat</a></div>
       <div class="row" data-entry="ps-board"><a href="#screen-04">Board</a></div>
       <div class="row">Cooks</div>
       <div class="nest">
-        <div class="row" data-entry="stu-13-s1"><span>STU-13-S1</span><small>Working</small></div>
-        <div class="row" data-entry="stu-15-s1"><span>STU-15-S1</span><small>Working</small></div>
-        <div class="row" data-entry="stu-15-s2"><span>STU-15-S2</span><small>Working</small></div>
-        <div class="row" data-entry="stu-20-s1"><span>STU-20-S1</span><small>Working</small></div>
+        <div class="row cook" data-entry="stu-13-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Sonnet 5.5" title="Chipolata cook · Sonnet 5.5, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-13-S1</span><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small class="status working"><i aria-hidden="true"></i>Writing the menu test</small></span></div>
+        <div class="row cook" data-entry="stu-15-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on 6.2 Sol" title="Chipolata cook · 6.2 Sol, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-15-S1</span><span class="agent" title="openai-codex/gpt-6.2-sol, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="13" height="16" viewBox="0 0 10 12" shape-rendering="crispEdges" role="img" aria-label="Codex"><rect x="4" y="0" width="2" height="1" fill="#9db4ff"/><rect x="1" y="1" width="8" height="6" fill="#5b7cfa"/><rect x="0" y="3" width="1" height="2" fill="#5b7cfa"/><rect x="9" y="3" width="1" height="2" fill="#5b7cfa"/><rect x="2" y="2" width="6" height="4" fill="#1f2b6b"/><rect x="3" y="3" width="1" height="2" fill="#cfe0ff"/><rect x="6" y="3" width="1" height="2" fill="#cfe0ff"/><rect x="2" y="7" width="6" height="4" fill="#5b7cfa"/><rect x="1" y="8" width="1" height="2" fill="#5b7cfa"/><rect x="8" y="8" width="1" height="2" fill="#5b7cfa"/><rect x="3" y="11" width="1" height="1" fill="#5b7cfa"/><rect x="6" y="11" width="1" height="1" fill="#5b7cfa"/></svg></span><span class="agent-seg agent-model">6.2 Sol</span><span class="agent-seg agent-effort">Medium</span></span><small class="status working"><i aria-hidden="true"></i>Adding value entry</small></span></div>
+        <div class="row cook" data-entry="stu-15-s2"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Sonnet 5.5" title="Chipolata cook · Sonnet 5.5, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-15-S2</span><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small class="status working"><i aria-hidden="true"></i>Running the build</small></span></div>
+        <div class="row cook" data-entry="stu-20-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Sonnet 5.5" title="Chipolata cook · Sonnet 5.5, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-20-S1</span><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small class="status working"><i aria-hidden="true"></i>Locking the amp section</small></span></div>
         <div class="nest cook-sub">
           <div class="row" data-entry="cook-overview"><a href="#screen-08">Overview</a></div>
           <div class="row" data-entry="cook-chat"><a href="#screen-09">Chat</a></div>
         </div>
-        <div class="row" data-entry="stu-20-s2"><span>STU-20-S2</span><small>Working</small></div>
-        <div class="row" data-entry="stu-25-s1"><span>STU-25-S1</span><small>Working</small></div>
-        <div class="row" data-entry="rel-7-s1"><span>REL-7-S1</span><small>Working</small></div>
-        <div class="row" data-entry="stu-12-s1"><span>STU-12-S1</span><small>Parked</small></div>
-        <div class="row" data-entry="stu-21-s1"><span>STU-21-S1</span><small>Parked</small></div>
+        <div class="row cook" data-entry="stu-20-s2"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Opus 5.5" title="Chipolata cook · Opus 5.5, high effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-20-S2</span><span class="agent" title="anthropic/claude-opus-5-5, high effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Opus 5.5</span><span class="agent-seg agent-effort">High</span></span><small class="status working"><i aria-hidden="true"></i>Testing section locks</small></span></div>
+        <div class="row cook" data-entry="stu-25-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Sonnet 5.5" title="Chipolata cook · Sonnet 5.5, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-25-S1</span><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small class="status working"><i aria-hidden="true"></i>Editing the action list</small></span></div>
+        <div class="row cook" data-entry="rel-7-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Opus 5.5" title="Chipolata cook · Opus 5.5, high effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>REL-7-S1</span><span class="agent" title="anthropic/claude-opus-5-5, high effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Opus 5.5</span><span class="agent-seg agent-effort">High</span></span><small class="status working"><i aria-hidden="true"></i>Running the crash repro</small></span></div>
+        <div class="row cook" data-entry="stu-12-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on 6.2 Sol" title="Chipolata cook · 6.2 Sol, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-12-S1</span><span class="agent" title="openai-codex/gpt-6.2-sol, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="13" height="16" viewBox="0 0 10 12" shape-rendering="crispEdges" role="img" aria-label="Codex"><rect x="4" y="0" width="2" height="1" fill="#9db4ff"/><rect x="1" y="1" width="8" height="6" fill="#5b7cfa"/><rect x="0" y="3" width="1" height="2" fill="#5b7cfa"/><rect x="9" y="3" width="1" height="2" fill="#5b7cfa"/><rect x="2" y="2" width="6" height="4" fill="#1f2b6b"/><rect x="3" y="3" width="1" height="2" fill="#cfe0ff"/><rect x="6" y="3" width="1" height="2" fill="#cfe0ff"/><rect x="2" y="7" width="6" height="4" fill="#5b7cfa"/><rect x="1" y="8" width="1" height="2" fill="#5b7cfa"/><rect x="8" y="8" width="1" height="2" fill="#5b7cfa"/><rect x="3" y="11" width="1" height="1" fill="#5b7cfa"/><rect x="6" y="11" width="1" height="1" fill="#5b7cfa"/></svg></span><span class="agent-seg agent-model">6.2 Sol</span><span class="agent-seg agent-effort">Medium</span></span><small class="status parked"><i aria-hidden="true"></i>Parked by Chiperus</small></span></div>
+        <div class="row cook" data-entry="stu-21-s1"><span class="cook-avatar" role="img" aria-label="Chipolata cook on Sonnet 5.5" title="Chipolata cook · Sonnet 5.5, medium effort"><svg class="chip-badge" aria-hidden="true"><use href="#chip-cook"/></svg></span><span class="cook-label"><span>STU-21-S1</span><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><svg class="agent-mascot" width="21" height="16" viewBox="0 0 12 9" shape-rendering="crispEdges" role="img" aria-label="Claude"><rect x="1" y="0" width="10" height="6" fill="#d97757"/><rect x="0" y="2" width="1" height="2" fill="#d97757"/><rect x="11" y="2" width="1" height="2" fill="#d97757"/><rect x="3" y="2" width="1" height="2" fill="#2b1d17"/><rect x="8" y="2" width="1" height="2" fill="#2b1d17"/><rect x="2" y="6" width="1" height="3" fill="#d97757"/><rect x="4" y="6" width="1" height="3" fill="#d97757"/><rect x="7" y="6" width="1" height="3" fill="#d97757"/><rect x="9" y="6" width="1" height="3" fill="#d97757"/></svg></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small class="status parked"><i aria-hidden="true"></i>Parked by Chiperus</small></span></div>
       </div>
     </div>
     <div class="row" data-entry="oct"><strong><span aria-hidden="true">› &nbsp;</span>Open Coding Tools</strong></div>

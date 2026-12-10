@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><style>.ln{stroke:#26313D;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}</style>
+<circle class="ln" cx="64" cy="64" r="59" style="fill:#B4E2C5"/>
+<path class="ln" style="fill:#FBF9F1" d="M34,27 Q64,24 94,27 Q97,64 95,103 Q64,106 33,103 Q31,64 34,27 Z"/>
+<path class="ln" style="fill:#A6B0BA" d="M50,19 Q64,16 78,19 L80,31 Q64,34 48,31 Z"/>
+<path class="ln" style="fill:none" d="M43,50 l4,4 l8,-9 M43,72 l4,4 l8,-9"/>
+<rect class="ln" x="62" y="44" width="22" height="13" rx="3" style="fill:#CBBEE8"/>
+<rect class="ln" x="62" y="66" width="22" height="13" rx="3" style="fill:#FBD1A2"/>
+<path class="ln" style="fill:none" d="M44,92 L84,92"/>
+</svg>

@@ -50,14 +50,14 @@ title: Play Pen
             <ul role="list">
               <li><div class="tree-row"><strong><a href="#screen-03">Overview</a></strong><small class="tree-location sidebar">Sidebar</small></div></li>
               <li><div class="tree-row"><strong><a href="#screen-07">Chat</a></strong><small class="tree-location terminal">Terminal</small></div></li>
-              <li><div class="tree-row"><strong><a href="#screen-04">Board</a></strong><small class="tree-location sidebar">Sidebar</small><span class="tree-note"><a href="#screen-04">Kanban</a>, <a href="#screen-05">List</a> and <a href="#screen-06">Dependency map</a>.</span></div></li>
+              <li><div class="tree-row"><strong><a href="#screen-04">Board</a></strong><small class="tree-location sidebar">Sidebar</small><span class="tree-note"><a href="#screen-04">Kanban</a>, <a href="#screen-05">List</a> and <a href="#screen-06">Dependency map</a>. Any card opens as an issue, with its properties beside it.</span></div></li>
               <li>
                 <div class="tree-row"><strong>Cooks</strong><small class="tree-location sidebar">Sidebar</small></div>
                 <ul role="list"><li>
-                  <div class="tree-row"><strong>STU-20-S1</strong><small class="tree-location sidebar">Sidebar</small></div>
+                  <div class="tree-row"><strong>Each cook, such as STU-20-S1</strong><small class="tree-location sidebar">Sidebar</small></div>
                   <ul role="list">
-                    <li><div class="tree-row"><strong><a href="#screen-08">Overview</a></strong><small class="tree-location sidebar">Sidebar</small></div></li>
-                    <li><div class="tree-row"><strong><a href="#screen-09">Chat</a></strong><small class="tree-location terminal">Terminal</small></div></li>
+                    <li><div class="tree-row"><strong><a href="#screen-c-stu-20-s1-o">Overview</a></strong><small class="tree-location sidebar">Sidebar</small></div></li>
+                    <li><div class="tree-row"><strong><a href="#screen-c-stu-20-s1-c">Chat</a></strong><small class="tree-location terminal">Terminal</small></div></li>
                   </ul>
                 </li></ul>
               </li>
@@ -72,9 +72,10 @@ title: Play Pen
 
 ## Sidebar ==prototype==
 
-- **Chipwarden** has Overview and Chat. They cover every kitchen.
-- A **kitchen** has Overview, Chat, Board and Cooks. The green dot marks a running kitchen, and the chevron marks the open one.
-- A **cook** row names its slice and says whether it is working or parked. Opening a cook shows its Overview and Chat.
+- The app's logo, beside "Play Pen", is Chip's round badge.
+- **Chipwarden** has Overview and Chat. They cover every kitchen. Its Chat row shows Chipwarden's mascot.
+- A **kitchen** has Overview, Chat, Board and Cooks. The green dot marks a running kitchen, and the chevron marks the open one. Its Chat row shows Chiperus's mascot.
+- A **cook** row shows Chipolata's mascot, then its slice, the mascot of the model it runs, and its status: a spinner and the step it is on while it works, or a pause mark and who parked it. Opening a cook shows its Overview and Chat.
 - The highlight marks the screen you are on.
 
 
@@ -183,7 +184,7 @@ Play Pen opens on the Overview. It answers one question for each kitchen: is the
 <div class="annotated-card" id="card-copy"><div class="kitchen-plan">
         <header><strong>Plugin Studio</strong><button class="dev-toggle" type="button" role="switch" aria-checked="true" aria-label="Plugin Studio: active development"><span></span></button></header>
         <div class="chef-line"><span class="crew-state running" title="Chiperus: Running">Running</span><span class="cook-side"><span class="agent" title="openai-codex/gpt-6.2-sol, high effort"><span class="agent-seg"><img class="agent-mascot" src="prototypes/mascot-codex.svg" alt="" width="16" height="16"></span><span class="agent-seg agent-model">6.2 Sol</span><span class="agent-seg agent-effort">High</span></span><small>1 working · 0 parked</small></span></div>
-        <ol class="cooks"><li data-card="STU-13" class="working"><i class="doing" aria-hidden="true"></i><span class="cook-text"><span class="cook-card"><b>STU-13</b> Give playable controls a context menu</span><span class="cook-meta">STU-13-S1</span></span><span class="cook-side"><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><img class="agent-mascot" src="prototypes/mascot-claude.svg" alt="" width="16" height="16"></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small>Working · 2 min ago</small></span></li></ol>
+        <ol class="cooks"><li data-card="STU-13" class="working"><i class="doing" aria-hidden="true"></i><span class="cook-text"><span class="cook-card"><b>STU-13</b> Give playable controls a context menu</span><span class="cook-meta">STU-13-S1</span></span><span class="cook-side"><span class="agent" title="anthropic/claude-sonnet-5-5, medium effort"><span class="agent-seg"><img class="agent-mascot" src="prototypes/mascot-claude.svg" alt="" width="16" height="16"></span><span class="agent-seg agent-model">Sonnet 5.5</span><span class="agent-seg agent-effort">Medium</span></span><small class="status working"><i aria-hidden="true"></i>Writing the menu test · 2 min</small></span></li></ol>
         <ol class="menus"><li class="busy"><span class="menu-key">None</span><span class="menu-name">On no menu<small>Off the plan</small></span><span class="card-strip" aria-hidden="true"><i class="doing" data-card="REL-7" title="REL-7 · Doing · Find whether fast program changes still crash Cubase on Windows"></i></span><span class="menu-count">1</span></li><li class="busy"><span class="menu-key">MRF002</span><span class="menu-name">Pick, type and edit values on the faceplate<small>In progress</small></span><span class="card-strip" aria-hidden="true"><i class="done" data-card="STU-10" title="STU-10 · Done · Choose a parameter value from a dropdown"></i><i class="done" data-card="STU-11" title="STU-11 · Done · Show any compatible collection in a faceplate list"></i><i class="review" data-card="STU-12" title="STU-12 · Review · Put an editable text field anywhere on a faceplate"></i><i class="doing held" data-card="STU-13" title="STU-13 · Doing · Give playable controls a context menu · STU-13-S1"></i><i class="doing" data-card="STU-15" title="STU-15 · Doing · Enter exact values on continuous controls"></i><i class="ready" data-card="STU-14" title="STU-14 · Ready · Edit a sequence of values with one control"></i></span><span class="menu-count">2/6</span></li></ol>
       </div></div>
 <div>
@@ -194,7 +195,7 @@ Play Pen opens on the Overview. It answers one question for each kitchen: is the
 | **Switch** | Whether the kitchen is in active development. Only you switch it. Off pauses the kitchen. On starts it again. A kitchen that is switched off keeps its map, dimmed. |
 | **State badge** | The state of Chiperus, not of the kitchen's cards. Its states are listed under Chiperus states below. |
 | **Working and parked** | The model Chiperus runs, then how many cooks are working and how many are parked. A working cook has sent a heartbeat in the last 10 minutes; a quiet one is still running without one. A parked cook has been stopped by its executive chef and still holds its card and station. |
-| **Cooks** | Each cook in the kitchen: the card it holds, the slice it works, when it last sent a heartbeat, and the model it runs. A cook and its station are named after the slice. Every Doing card has a cook and a station. |
+| **Cooks** | Each cook in the kitchen: the card it holds, the slice it works, its status, and the model it runs. The status is a glyph for the state, then the step in plain words and how long since its last heartbeat, such as "Running the build · 5 min" or "Parked by Chiperus · 2 h". A bare state word never stands alone. A cook and its station are named after the slice. Every Doing card has a cook and a station. |
 | **Menu row** | One menu from the kitchen's plan: its key, title and status, a strip of its cards, and how many of them are done. |
 | **Card strip** | One segment per card on the menu, in menu order, coloured by the card's state. A segment with a dark ring is held by a cook. Every strip is the same width, so read a menu's size from its count, not its segments. |
 | **On no menu** | Cards in Ready, Doing or Review that belong to no menu. This is work happening outside the plan. The row appears only when there is such work. |
@@ -248,7 +249,7 @@ title: Board · Kanban
 
 - **The lanes are jstack's own.** The [existing Board lanes](../../jstack/dashboard/modules/board/README.md#what-it-shows) show progress at a glance. Each lane shows its count, and an empty lane says so.
 - **The colour bar marks the kind of work item.** Orange is a menu and green is a card. A menu sits in Ideas until its first card starts, in Doing while its cards are underway, and in Done when every card is done.
-- **A card shows its state and who has it.** Below the title come its menu, anything it is blocked by, and its checks. A card being worked shows each slice's cook as the model's mascot and the slice name.
+- **A card says what it is for, how urgent it is, and who has it.** Its priority is a coloured badge beside its ID, as in Linear or Jira: P0 Urgent in red, P1 High in orange, P2 Medium in yellow and P3 Low in grey; with none, a faint dashed mark. Click the badge to choose Urgent, High, Medium, Low or No priority. The ID, badge and state share one line, with More at the end of the title. Under the title come up to two lines of its description, one in Compact, then its menu, anything it is blocked by, and its checks. A card being worked shows each slice's cook as the model's mascot and the slice name; otherwise the face names who has it, and never its area.
 - **Phone shows one lane at a time.** The lane selector names the current lane, so the window never scrolls sideways.
 
 ### Board · ==List==
@@ -274,6 +275,19 @@ title: Board · Dependency map
 - Rows are menus. A card sits one column to the right of the last card it depends on.
 - **Plan** narrows the map to one menu and every card linked to it. Select a card to highlight what it depends on and what depends on it.
 - STU-40 is listed as a dependency but does not exist, so it shows as a dashed red card under Not found.
+
+### Board · Opened ==card==
+
+```prototype
+src: prototypes/card.html
+title: Board · Opened card
+```
+
+- **An opened card is laid out as Jira's and Linear's issue views are.** The header holds the ID, the priority badge in its colour with its word, the state, and the title. These are this kitchen's real UD-15 and UD-12.
+- **The main column is the work.** The description is shown, not folded: Problem, Outcome and Scope under their own small headings, never the line that proposes a priority or the card's own list of slices. Then **Done when**: each check on one line, its requirement a chip, its state, and how it is checked with its evidence in words. Then the slices, each with who works it by name, and History.
+- **The details sit beside it:** state, priority, who has it, what blocks it and how many checks pass are always there. Menu, size, owner, area, created and updated wait under **Show more**, and a field with no value is left out. The priority badge opens the priority picker; the size's reasoning is in its hover.
+- **Depth is one named click away, never two.** **Show evidence and command** opens a check's evidence and command in place, and **Show history** opens every event.
+- **A narrow pane, under 900 px, puts the details under the title.** The pane never scrolls sideways.
 
 ### Kitchen ==Chat==
 
@@ -301,7 +315,8 @@ src: prototypes/cook-chat.html
 title: Cook Chat
 ```
 
-- This is the Chipolata terminal for this cook. Messages go to this cook only.
+- This is the Chipolata terminal for this cook: what it reads, edits and runs, and where it is now. A managed cook has no composer; directions reach it through Chiperus.
+- Every cook in the sidebar opens to its own Overview and Chat. Opening one puts its Overview and Chat rows under it.
 
 
 

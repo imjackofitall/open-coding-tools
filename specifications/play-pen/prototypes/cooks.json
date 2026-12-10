@@ -1,0 +1,1047 @@
+[
+ {
+  "slice": "STU-13-S1",
+  "card": "STU-13",
+  "cardTitle": "Give playable controls a context menu",
+  "menu": "MRF002",
+  "menuTitle": "Pick, type and edit values on the faceplate",
+  "cardState": "Doing",
+  "title": "Open a context menu on any playable control",
+  "description": "Let a player right-click a knob, slider or button on the faceplate and get a menu with Reset to default, Copy value and Paste value. This is the only slice on this card.",
+  "doneWhen": [
+   "Right-clicking a playable control opens its context menu",
+   "Reset to default sets the control back to its default value",
+   "Copy value and Paste value move a value between two controls of the same kind",
+   "Paste value is greyed out when the copied value doesn't fit the control",
+   "Controls that aren't playable, such as labels, open no menu"
+  ],
+  "mayChange": [
+   "studio/src/faceplate/context_menu.rs",
+   "studio/src/faceplate/control.rs",
+   "studio/tests/faceplate/context_menu.rs"
+  ],
+  "mustNotChange": [
+   "What a left click does on any control"
+  ],
+  "activity": [
+   [
+    "41 min ago",
+    "Started on the station from main"
+   ],
+   [
+    "29 min ago",
+    "Added the context menu with Reset, Copy and Paste"
+   ],
+   [
+    "14 min ago",
+    "Paste is greyed out when the value doesn't fit"
+   ],
+   [
+    "2 min ago",
+    "Writing the menu test"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/faceplate/context_menu.rs",
+    118,
+    0
+   ],
+   [
+    "studio/src/faceplate/control.rs",
+    22,
+    4
+   ],
+   [
+    "studio/tests/faceplate/context_menu.rs",
+    37,
+    0
+   ]
+  ],
+  "otherSlice": null,
+  "dependsOn": [],
+  "model": "anthropic/claude-sonnet-5-5",
+  "modelName": "Sonnet 5.5",
+  "effort": "medium",
+  "status": {
+   "kind": "working",
+   "step": "Writing the menu test",
+   "age": "2 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 41 min",
+  "station": ".stations/STU-13-S1",
+  "branch": "slice/STU-13-S1",
+  "disk": "1.4 GB",
+  "git": "2 commits ahead of main",
+  "gitNote": "1 uncommitted file",
+  "pane": [
+   {
+    "kind": "read",
+    "path": "studio/src/faceplate/control.rs"
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/faceplate/context_menu.rs",
+    "add": 9,
+    "del": 1,
+    "lines": [
+     "-    MenuItem::new(\"Paste value\")",
+     "+    let fits = clipboard.value().map_or(false, |v| control.accepts(v));",
+     "+    MenuItem::new(\"Paste value\").enabled(fits)"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio faceplate::context_menu",
+    "out": [
+     "running 4 tests",
+     "test reset_sets_default ... ok",
+     "test copy_then_paste_same_kind ... ok",
+     "test paste_greyed_when_value_does_not_fit ... ok",
+     "test result: ok. 4 passed; 0 failed"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "created",
+    "path": "studio/tests/faceplate/context_menu.rs",
+    "add": 37,
+    "del": 0,
+    "lines": [
+     "+#[test]",
+     "+fn label_opens_no_menu() {",
+     "+    let plate = Faceplate::with(Label::new(\"Cutoff\"));",
+     "+    assert!(plate.right_click(0).is_none());",
+     "+}"
+    ]
+   }
+  ]
+ },
+ {
+  "slice": "STU-15-S1",
+  "card": "STU-15",
+  "cardTitle": "Enter exact values on continuous controls",
+  "menu": "MRF002",
+  "menuTitle": "Pick, type and edit values on the faceplate",
+  "cardState": "Doing",
+  "title": "Type an exact value into a knob or slider",
+  "description": "Let a player double-click a knob or slider and type an exact value, such as 440 Hz or -6 dB, instead of dragging to it. The other slice on this card, STU-15-S2, reads typed units and keeps the value inside the control's range. This slice does the entry box on the faceplate.",
+  "doneWhen": [
+   "Double-clicking a knob or slider opens an entry box holding its current value",
+   "Pressing Enter sets the control to the typed value",
+   "Pressing Escape closes the box and leaves the value as it was",
+   "The entry box shows the control's unit after the number"
+  ],
+  "mayChange": [
+   "studio/src/faceplate/value_entry.rs",
+   "studio/src/faceplate/knob.rs",
+   "studio/src/faceplate/slider.rs",
+   "studio/tests/faceplate/value_entry.rs"
+  ],
+  "mustNotChange": [
+   "How dragging a knob or slider feels"
+  ],
+  "activity": [
+   [
+    "24 min ago",
+    "Started on the station from main"
+   ],
+   [
+    "12 min ago",
+    "Double-click on a knob opens an entry box"
+   ],
+   [
+    "1 min ago",
+    "Adding value entry"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/faceplate/value_entry.rs",
+    73,
+    0
+   ],
+   [
+    "studio/src/faceplate/knob.rs",
+    14,
+    2
+   ]
+  ],
+  "otherSlice": "STU-15-S2",
+  "dependsOn": [],
+  "model": "openai-codex/gpt-6.2-sol",
+  "modelName": "6.2 Sol",
+  "effort": "medium",
+  "status": {
+   "kind": "working",
+   "step": "Adding value entry",
+   "age": "1 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 24 min",
+  "station": ".stations/STU-15-S1",
+  "branch": "slice/STU-15-S1",
+  "disk": "1.3 GB",
+  "git": "1 commit ahead of main",
+  "gitNote": "2 uncommitted files",
+  "pane": [
+   {
+    "kind": "read",
+    "path": "studio/src/faceplate/knob.rs"
+   },
+   {
+    "kind": "searched",
+    "query": "fn on_double_click",
+    "in": "studio/src/faceplate"
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/faceplate/knob.rs",
+    "add": 4,
+    "del": 1,
+    "lines": [
+     "-    fn on_double_click(&mut self, _cx: &mut Cx) {}",
+     "+    fn on_double_click(&mut self, cx: &mut Cx) {",
+     "+        cx.open(ValueEntry::for_param(self.param, self.value()));",
+     "+    }"
+    ]
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/faceplate/value_entry.rs",
+    "add": 11,
+    "del": 0,
+    "lines": [
+     "+    fn on_key(&mut self, key: Key, cx: &mut Cx) {",
+     "+        match key {",
+     "+            Key::Enter => cx.set_param(self.param, self.typed()),",
+     "+            Key::Escape => cx.close(self.id),",
+     "+            _ => {}",
+     "+        }"
+    ]
+   }
+  ]
+ },
+ {
+  "slice": "STU-15-S2",
+  "card": "STU-15",
+  "cardTitle": "Enter exact values on continuous controls",
+  "menu": "MRF002",
+  "menuTitle": "Pick, type and edit values on the faceplate",
+  "cardState": "Doing",
+  "title": "Read typed values with units and keep them in range",
+  "description": "Turn what a player types, such as 440 Hz, 2.5k or -6 dB, into a value the control accepts, and clamp anything outside the control's range. The other slice on this card, STU-15-S1, builds the entry box on the faceplate. This slice does the reading and range checks.",
+  "doneWhen": [
+   "Typed values with Hz, kHz, dB, ms and % units are read correctly",
+   "A k suffix reads as thousands, so 2.5k means 2500",
+   "Values outside the control's range are clamped to its nearest end",
+   "Text that isn't a number leaves the value as it was"
+  ],
+  "mayChange": [
+   "studio/src/params/parse.rs",
+   "studio/src/params/range.rs",
+   "studio/tests/params/parse.rs"
+  ],
+  "mustNotChange": [
+   "The value entry box on the faceplate"
+  ],
+  "activity": [
+   [
+    "52 min ago",
+    "Started on the station from main"
+   ],
+   [
+    "37 min ago",
+    "Reads Hz, kHz, dB, ms and % units"
+   ],
+   [
+    "20 min ago",
+    "Clamps typed values to the control's range"
+   ],
+   [
+    "5 min ago",
+    "Running the build"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/params/parse.rs",
+    88,
+    6
+   ],
+   [
+    "studio/src/params/range.rs",
+    19,
+    3
+   ],
+   [
+    "studio/tests/params/parse.rs",
+    71,
+    0
+   ]
+  ],
+  "otherSlice": "STU-15-S1",
+  "dependsOn": [],
+  "model": "anthropic/claude-sonnet-5-5",
+  "modelName": "Sonnet 5.5",
+  "effort": "medium",
+  "status": {
+   "kind": "working",
+   "step": "Running the build",
+   "age": "5 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 52 min",
+  "station": ".stations/STU-15-S2",
+  "branch": "slice/STU-15-S2",
+  "disk": "2.1 GB",
+  "git": "3 commits ahead of main",
+  "gitNote": "No uncommitted files",
+  "pane": [
+   {
+    "kind": "read",
+    "path": "studio/src/params/range.rs"
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/params/range.rs",
+    "add": 1,
+    "del": 1,
+    "lines": [
+     "-        value",
+     "+        value.clamp(self.min, self.max)"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio params::parse",
+    "out": [
+     "running 9 tests",
+     "test reads_k_suffix_as_thousands ... ok",
+     "test clamps_to_nearest_end ... ok",
+     "test non_number_leaves_value ... ok",
+     "test result: ok. 9 passed; 0 failed"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo build -p studio --release",
+    "out": [
+     "   Compiling studio-params v0.4.0 (studio/params)",
+     "   Compiling studio v0.4.0 (studio)"
+    ],
+    "exit": null
+   }
+  ]
+ },
+ {
+  "slice": "STU-20-S1",
+  "card": "STU-20",
+  "cardTitle": "Morph and randomise presets with section locks",
+  "menu": "MRF003",
+  "menuTitle": "Find and recall the right sound every time",
+  "cardState": "Doing",
+  "title": "Lock sections while presets morph and randomise",
+  "description": "Let a player lock any section of a sound, such as pitch, filter or amp, so morphing between two presets or randomising one leaves that section as it is. The other slice on this card, STU-20-S2, builds the lock controls on the faceplate. This slice does the sound engine side.",
+  "doneWhen": [
+   "Morphing between two presets leaves locked sections unchanged",
+   "Randomising leaves locked sections unchanged",
+   "Locks are saved with the project and restored when it reopens",
+   "Projects saved before locks existed open with nothing locked",
+   "Morphing a sound with every section unlocked sounds the same as before"
+  ],
+  "mayChange": [
+   "studio/src/presets/morph.rs",
+   "studio/src/presets/randomise.rs",
+   "studio/src/presets/section.rs",
+   "studio/tests/presets/locks.rs"
+  ],
+  "mustNotChange": [
+   "The randomise button on the faceplate"
+  ],
+  "activity": [
+   [
+    "38 min ago",
+    "Started on the station from main"
+   ],
+   [
+    "31 min ago",
+    "Added a lock flag to each preset section"
+   ],
+   [
+    "17 min ago",
+    "Morphing now skips locked sections. Pitch and filter pass their tests"
+   ],
+   [
+    "9 min ago",
+    "You asked it to leave the randomise button alone"
+   ],
+   [
+    "1 min ago",
+    "Locking the amp section"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/presets/section.rs",
+    64,
+    3
+   ],
+   [
+    "studio/src/presets/morph.rs",
+    41,
+    12
+   ],
+   [
+    "studio/tests/presets/locks.rs",
+    96,
+    0
+   ]
+  ],
+  "otherSlice": "STU-20-S2",
+  "dependsOn": [
+   [
+    "STU-22",
+    "Recall a sparse sound without the last one's settings",
+    "Done"
+   ]
+  ],
+  "model": "anthropic/claude-sonnet-5-5",
+  "modelName": "Sonnet 5.5",
+  "effort": "medium",
+  "status": {
+   "kind": "working",
+   "step": "Locking the amp section",
+   "age": "1 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 38 min",
+  "station": ".stations/STU-20-S1",
+  "branch": "slice/STU-20-S1",
+  "disk": "1.8 GB",
+  "git": "3 commits ahead of main",
+  "gitNote": "2 uncommitted files",
+  "pane": [
+   {
+    "kind": "edited",
+    "path": "studio/src/presets/morph.rs",
+    "add": 3,
+    "del": 1,
+    "lines": [
+     "-    for section in Section::ALL {",
+     "+    for section in Section::ALL.iter().filter(|s| !locks.contains(**s)) {"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio presets::locks",
+    "out": [
+     "running 4 tests",
+     "test morph_keeps_locked_pitch ... ok",
+     "test morph_keeps_locked_filter ... ok",
+     "test unlocked_morph_matches_before ... ok",
+     "test result: ok. 4 passed; 0 failed"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "direction",
+    "text": "The chef asks you to leave the randomise button alone for now."
+   },
+   {
+    "kind": "reply",
+    "text": "OK. I'll keep my changes to the section locks."
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/presets/section.rs",
+    "add": 5,
+    "del": 1,
+    "lines": [
+     "-    pub const LOCKABLE: [Section; 2] = [Section::Pitch, Section::Filter];",
+     "+    pub const LOCKABLE: [Section; 3] = [Section::Pitch, Section::Filter, Section::Amp];",
+     "+    pub fn amp_locked(&self) -> bool {",
+     "+        self.locks.contains(Section::Amp)",
+     "+    }"
+    ]
+   }
+  ]
+ },
+ {
+  "slice": "STU-20-S2",
+  "card": "STU-20",
+  "cardTitle": "Morph and randomise presets with section locks",
+  "menu": "MRF003",
+  "menuTitle": "Find and recall the right sound every time",
+  "cardState": "Doing",
+  "title": "Show a lock for each section on the faceplate",
+  "description": "Put a lock toggle beside each section of the faceplate, such as pitch, filter and amp, so a player can see and change which sections stay put. The other slice on this card, STU-20-S1, makes morphing and randomising respect the locks in the sound engine. This slice does the faceplate side.",
+  "doneWhen": [
+   "Each lockable section shows a lock toggle",
+   "Clicking a lock toggle locks or unlocks that section",
+   "A locked section's toggle still looks locked after the project reopens",
+   "Lock toggles are not host automation parameters"
+  ],
+  "mayChange": [
+   "studio/src/faceplate/section_lock.rs",
+   "studio/src/faceplate/layout.rs",
+   "studio/tests/faceplate/section_lock.rs"
+  ],
+  "mustNotChange": [
+   "The randomise button on the faceplate"
+  ],
+  "activity": [
+   [
+    "47 min ago",
+    "Started on the station from main"
+   ],
+   [
+    "33 min ago",
+    "Added a lock toggle to each section header"
+   ],
+   [
+    "15 min ago",
+    "Kept lock toggles out of host automation"
+   ],
+   [
+    "3 min ago",
+    "Testing section locks"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/faceplate/section_lock.rs",
+    82,
+    0
+   ],
+   [
+    "studio/src/faceplate/layout.rs",
+    17,
+    5
+   ],
+   [
+    "studio/tests/faceplate/section_lock.rs",
+    58,
+    0
+   ]
+  ],
+  "otherSlice": "STU-20-S1",
+  "dependsOn": [
+   [
+    "STU-22",
+    "Recall a sparse sound without the last one's settings",
+    "Done"
+   ]
+  ],
+  "model": "anthropic/claude-opus-5-5",
+  "modelName": "Opus 5.5",
+  "effort": "high",
+  "status": {
+   "kind": "working",
+   "step": "Testing section locks",
+   "age": "3 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 47 min",
+  "station": ".stations/STU-20-S2",
+  "branch": "slice/STU-20-S2",
+  "disk": "1.6 GB",
+  "git": "2 commits ahead of main",
+  "gitNote": "1 uncommitted file",
+  "pane": [
+   {
+    "kind": "read",
+    "path": "studio/src/faceplate/layout.rs"
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/faceplate/section_lock.rs",
+    "add": 2,
+    "del": 1,
+    "lines": [
+     "-    let param = cx.add_param(id, ParamKind::Toggle);",
+     "+    // Locks belong to the sound, not the host, so they never become automation.",
+     "+    let param = cx.add_ui_state(id, ParamKind::Toggle);"
+    ]
+   },
+   {
+    "kind": "created",
+    "path": "studio/tests/faceplate/section_lock.rs",
+    "add": 58,
+    "del": 0,
+    "lines": [
+     "+#[test]",
+     "+fn lock_toggles_are_not_automation() {",
+     "+    let plate = Faceplate::load(\"fixtures/three_sections.plate\");",
+     "+    assert!(plate.host_params().all(|p| !p.name.ends_with(\" lock\")));",
+     "+}"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio faceplate::section_lock",
+    "out": [
+     "   Compiling studio v0.4.0 (studio)",
+     "running 5 tests",
+     "test click_toggles_lock ... ok",
+     "test lock_survives_reopen ... ok"
+    ],
+    "exit": null
+   }
+  ]
+ },
+ {
+  "slice": "STU-25-S1",
+  "card": "STU-25",
+  "cardTitle": "Run several ordered actions from one button",
+  "menu": "MRF004",
+  "menuTitle": "Make one faceplate button do the whole job",
+  "cardState": "Doing",
+  "title": "Run a list of actions in order from one button",
+  "description": "Let a faceplate button hold a list of actions, such as load a preset, reset the effects and start the arpeggiator, and run them in the order listed when pressed. This is the only slice on this card.",
+  "doneWhen": [
+   "A button can hold more than one action",
+   "Pressing the button runs its actions in the order listed",
+   "If an action fails, the actions after it don't run and the button shows which one failed",
+   "A button saved with one action opens with that one action in its list"
+  ],
+  "mayChange": [
+   "studio/src/faceplate/button.rs",
+   "studio/src/actions/list.rs",
+   "studio/tests/actions/list.rs"
+  ],
+  "mustNotChange": [
+   "What buttons that already hold one action do when pressed"
+  ],
+  "activity": [
+   [
+    "56 min ago",
+    "Started on the station from main"
+   ],
+   [
+    "40 min ago",
+    "A button now holds a list of actions"
+   ],
+   [
+    "22 min ago",
+    "Actions run in order and stop at the first failure"
+   ],
+   [
+    "4 min ago",
+    "Editing the action list"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/actions/list.rs",
+    104,
+    0
+   ],
+   [
+    "studio/src/faceplate/button.rs",
+    36,
+    18
+   ],
+   [
+    "studio/tests/actions/list.rs",
+    66,
+    0
+   ]
+  ],
+  "otherSlice": null,
+  "dependsOn": [
+   [
+    "STU-26",
+    "Keep page and help state out of host automation",
+    "Done"
+   ]
+  ],
+  "model": "anthropic/claude-sonnet-5-5",
+  "modelName": "Sonnet 5.5",
+  "effort": "medium",
+  "status": {
+   "kind": "working",
+   "step": "Editing the action list",
+   "age": "4 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 56 min",
+  "station": ".stations/STU-25-S1",
+  "branch": "slice/STU-25-S1",
+  "disk": "1.5 GB",
+  "git": "2 commits ahead of main",
+  "gitNote": "2 uncommitted files",
+  "pane": [
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio actions::list",
+    "out": [
+     "running 6 tests",
+     "test runs_in_listed_order ... ok",
+     "test stops_at_first_failure ... ok",
+     "test result: ok. 6 passed; 0 failed"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "read",
+    "path": "studio/src/faceplate/button.rs"
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/faceplate/button.rs",
+    "add": 2,
+    "del": 2,
+    "lines": [
+     "-    pub action: Option<Action>,",
+     "+    pub actions: ActionList,",
+     "-        action: saved.action,",
+     "+        actions: ActionList::from_saved(saved),"
+    ]
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/actions/list.rs",
+    "add": 6,
+    "del": 0,
+    "lines": [
+     "+    pub fn from_saved(saved: &SavedButton) -> Self {",
+     "+        match &saved.actions {",
+     "+            Some(list) => Self(list.clone()),",
+     "+            None => Self(saved.action.iter().cloned().collect()),",
+     "+        }",
+     "+    }"
+    ]
+   }
+  ]
+ },
+ {
+  "slice": "REL-7-S1",
+  "card": "REL-7",
+  "cardTitle": "Find whether fast program changes still crash Cubase on Windows",
+  "menu": null,
+  "menuTitle": "On no menu",
+  "cardState": "Doing",
+  "title": "Reproduce the Cubase crash on fast program changes",
+  "description": "Send program changes to an exported plugin in Cubase on Windows faster than a player could, and find out whether it still crashes. If it does, record where. This is the only slice on this card.",
+  "doneWhen": [
+   "A repro script sends 200 program changes in under a second",
+   "The script runs against the latest export in Cubase on Windows",
+   "The run ends in a clear crashed or didn't crash result",
+   "Any crash comes with its stack trace saved beside the script"
+  ],
+  "mayChange": [
+   "studio/tools/repro/program_change.rs",
+   "studio/tools/repro/README.txt"
+  ],
+  "mustNotChange": [
+   "The plugin's own program change code"
+  ],
+  "activity": [
+   [
+    "1 h ago",
+    "Started on the station from main"
+   ],
+   [
+    "42 min ago",
+    "Wrote a script that sends 200 program changes in under a second"
+   ],
+   [
+    "18 min ago",
+    "Exported the latest build for Windows"
+   ],
+   [
+    "6 min ago",
+    "Running the crash repro"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/tools/repro/program_change.rs",
+    91,
+    0
+   ],
+   [
+    "studio/tools/repro/README.txt",
+    14,
+    0
+   ]
+  ],
+  "otherSlice": null,
+  "dependsOn": [],
+  "model": "anthropic/claude-opus-5-5",
+  "modelName": "Opus 5.5",
+  "effort": "high",
+  "status": {
+   "kind": "working",
+   "step": "Running the crash repro",
+   "age": "6 min"
+  },
+  "heartbeat": "Last heartbeat 1 min ago · running 1 h 4 min",
+  "station": ".stations/REL-7-S1",
+  "branch": "slice/REL-7-S1",
+  "disk": "3.2 GB",
+  "git": "1 commit ahead of main",
+  "gitNote": "1 uncommitted file",
+  "pane": [
+   {
+    "kind": "created",
+    "path": "studio/tools/repro/program_change.rs",
+    "add": 91,
+    "del": 0,
+    "lines": [
+     "+for i in 0..200 {",
+     "+    host.send_midi(MidiMsg::ProgramChange { channel: 0, program: (i % 128) as u8 });",
+     "+    sleep(Duration::from_millis(4));",
+     "+}"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo run -p studio-export -- --target windows --out exports/win",
+    "out": [
+     "   Compiling studio-export v0.4.0 (studio/export)",
+     "Exported Plugin Studio Demo.vst3 to exports/win"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo run -p studio-repro -- program_change --host cubase",
+    "out": [
+     "Loading Plugin Studio Demo.vst3 in Cubase 14",
+     "Sent 120 of 200 program changes"
+    ],
+    "exit": null
+   }
+  ]
+ },
+ {
+  "slice": "STU-12-S1",
+  "card": "STU-12",
+  "cardTitle": "Put an editable text field anywhere on a faceplate",
+  "menu": "MRF002",
+  "menuTitle": "Pick, type and edit values on the faceplate",
+  "cardState": "Review",
+  "title": "Place an editable text field on a faceplate",
+  "description": "Let a faceplate designer drop a text field anywhere on a faceplate, so a player can type into it, for example to name a sound. This is the only slice on this card.",
+  "doneWhen": [
+   "A text field can be placed anywhere on a faceplate",
+   "A player can click the field and type into it",
+   "Typed text is saved with the project",
+   "Typing in the field doesn't send notes to the instrument",
+   "An empty field shows its placeholder text"
+  ],
+  "mayChange": [
+   "studio/src/faceplate/text_field.rs",
+   "studio/src/faceplate/keyboard.rs",
+   "studio/tests/faceplate/text_field.rs"
+  ],
+  "mustNotChange": [
+   "How the faceplate handles keys outside a text field"
+  ],
+  "activity": [
+   [
+    "4 h ago",
+    "Started on the station from main"
+   ],
+   [
+    "3 h ago",
+    "Typing in a field no longer sends notes"
+   ],
+   [
+    "2 h ago",
+    "Handed in for checks"
+   ],
+   [
+    "2 h ago",
+    "Parked by Chiperus"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/faceplate/text_field.rs",
+    142,
+    0
+   ],
+   [
+    "studio/src/faceplate/keyboard.rs",
+    23,
+    7
+   ],
+   [
+    "studio/tests/faceplate/text_field.rs",
+    88,
+    0
+   ]
+  ],
+  "otherSlice": null,
+  "dependsOn": [
+   [
+    "STU-11",
+    "Show any compatible collection in a faceplate list",
+    "Done"
+   ]
+  ],
+  "model": "openai-codex/gpt-6.2-sol",
+  "modelName": "6.2 Sol",
+  "effort": "medium",
+  "status": {
+   "kind": "parked",
+   "step": "Parked by Chiperus",
+   "age": "2 h"
+  },
+  "heartbeat": "Last heartbeat 2 h ago · ran 2 h 10 min",
+  "station": ".stations/STU-12-S1",
+  "branch": "slice/STU-12-S1",
+  "disk": "1.9 GB",
+  "git": "4 commits ahead of main",
+  "gitNote": "No uncommitted files",
+  "pane": [
+   {
+    "kind": "edited",
+    "path": "studio/src/faceplate/keyboard.rs",
+    "add": 3,
+    "del": 1,
+    "lines": [
+     "-    cx.send_note(key.to_note());",
+     "+    if !cx.focus_is_text_field() {",
+     "+        cx.send_note(key.to_note());",
+     "+    }"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio faceplate::text_field",
+    "out": [
+     "running 7 tests",
+     "test typing_sends_no_notes ... ok",
+     "test text_saved_with_project ... ok",
+     "test empty_field_shows_placeholder ... ok",
+     "test result: ok. 7 passed; 0 failed"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "command",
+    "cmd": "git commit -am \"Keep typed keys out of the instrument\"",
+    "out": [
+     "[slice/STU-12-S1 4e1a9c2] Keep typed keys out of the instrument",
+     " 1 file changed, 3 insertions(+), 1 deletion(-)"
+    ],
+    "exit": 0
+   }
+  ]
+ },
+ {
+  "slice": "STU-21-S1",
+  "card": "STU-21",
+  "cardTitle": "Show the right name after a program jump",
+  "menu": "MRF003",
+  "menuTitle": "Find and recall the right sound every time",
+  "cardState": "Review",
+  "title": "Show the new program's name after a host jumps to it",
+  "description": "When a host jumps to another program, for example from a MIDI program change, update the name the plugin shows to the new program's name. This is the only slice on this card.",
+  "doneWhen": [
+   "After a program change, the faceplate shows the new program's name",
+   "The host's program list shows the same name",
+   "Jumping to an empty slot shows its slot number",
+   "A renamed program shows its new name after a jump"
+  ],
+  "mayChange": [
+   "studio/src/presets/program.rs",
+   "studio/src/host/program_name.rs",
+   "studio/tests/presets/program_jump.rs"
+  ],
+  "mustNotChange": [
+   "What a program change loads into the sound"
+  ],
+  "activity": [
+   [
+    "5 h ago",
+    "Started on the station from main"
+   ],
+   [
+    "4 h ago",
+    "The name now follows the program after a jump"
+   ],
+   [
+    "3 h ago",
+    "Handed in for checks"
+   ],
+   [
+    "3 h ago",
+    "Parked by Chiperus"
+   ]
+  ],
+  "changes": [
+   [
+    "studio/src/presets/program.rs",
+    29,
+    11
+   ],
+   [
+    "studio/src/host/program_name.rs",
+    46,
+    8
+   ],
+   [
+    "studio/tests/presets/program_jump.rs",
+    74,
+    0
+   ]
+  ],
+  "otherSlice": null,
+  "dependsOn": [],
+  "model": "anthropic/claude-sonnet-5-5",
+  "modelName": "Sonnet 5.5",
+  "effort": "medium",
+  "status": {
+   "kind": "parked",
+   "step": "Parked by Chiperus",
+   "age": "3 h"
+  },
+  "heartbeat": "Last heartbeat 3 h ago · ran 1 h 52 min",
+  "station": ".stations/STU-21-S1",
+  "branch": "slice/STU-21-S1",
+  "disk": "1.7 GB",
+  "git": "3 commits ahead of main",
+  "gitNote": "No uncommitted files",
+  "pane": [
+   {
+    "kind": "read",
+    "path": "studio/src/host/program_name.rs"
+   },
+   {
+    "kind": "edited",
+    "path": "studio/src/host/program_name.rs",
+    "add": 4,
+    "del": 1,
+    "lines": [
+     "-    self.cached_name.clone()",
+     "+    match self.bank.get(index) {",
+     "+        Some(p) => p.name.clone(),",
+     "+        None => format!(\"Slot {}\", index + 1),",
+     "+    }"
+    ]
+   },
+   {
+    "kind": "command",
+    "cmd": "cargo test -p studio presets::program_jump",
+    "out": [
+     "running 5 tests",
+     "test name_follows_jump ... ok",
+     "test empty_slot_shows_number ... ok",
+     "test renamed_program_after_jump ... ok",
+     "test result: ok. 5 passed; 0 failed"
+    ],
+    "exit": 0
+   },
+   {
+    "kind": "command",
+    "cmd": "git commit -am \"Show the program name the host jumped to\"",
+    "out": [
+     "[slice/STU-21-S1 9b07d3e] Show the program name the host jumped to",
+     " 1 file changed, 4 insertions(+), 1 deletion(-)"
+    ],
+    "exit": 0
+   }
+  ]
+ }
+]
