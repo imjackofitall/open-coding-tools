@@ -116,6 +116,22 @@ import Testing
     @Test func quotesOnlyWhatTheShellWouldSplit() {
         #expect(Sessions.shell(["/bin/tmux", "-L", "play-pen", "attach-session", "-t", "it's mine"]) == "/bin/tmux -L play-pen attach-session -t 'it'\\''s mine'")
     }
+    @Test func aCookStaysDisabledUntilItsStopIsConfirmed() {
+        let id = "77777777-7777-4777-8777-777777777777"
+        var cook = Sessions.parse("\(id)\tcook\tRecovery\t/k/.stations/recovery\t'/path with spaces/jstack' __launch-cook /k \(id)\t\t\t100\t0\t⠹ Working")[0]
+        #expect(cook.managedRoot == "/k")
+        #expect(cook.cookAction == .stop)
+        cook.stopping = true
+        #expect(cook.visibleStatus.step == "Stopping…")
+        #expect(cook.cookAction == .stopping)
+        cook.exited = true
+        cook.status = Status(kind: .done, step: "Checks passed")
+        #expect(cook.cookAction == .stopping)
+        cook.stopping = false
+        #expect(cook.cookAction == .close)
+        #expect(cook.visibleStatus.step == "Checks passed")
+    }
+
 
     @Test func namesSessionsTmuxAccepts() {
         #expect(Sessions.name("STU-13-S1") == "stu-13-s1")
@@ -323,6 +339,21 @@ final class FakeDisplay: @unchecked Sendable {
     @Test func stepsThroughTheSidebarsRowsWithTheBoardAfterChat() {
         let panes = [Pane(id: "chiperus", kind: .chat, title: "Chat", cwd: "", command: ""), Pane(id: "ud-1", kind: .cook, title: "One", cwd: "", command: "")]
         #expect(Sessions.rows(panes, board: ":board") == ["chiperus", ":board", "ud-1"])
+    }
+
+    @Test func keyboardNavigationFollowsCookMenuGroups() {
+        let rehearsal = CookMenu(id: "MRH001", title: "Rehearsal")
+        let bell = CookMenu(id: "MUD002", title: "Bell")
+        func cook(_ id: String, menu: CookMenu?) -> Pane {
+            var pane = Pane(id: id, kind: .cook, title: "Cook \(id)", cwd: "", command: "omp")
+            if let menu { pane.work = CookWork(card: id, slice: "slice", menu: menu) }
+            return pane
+        }
+        let chat = Pane(id: "chiperus", kind: .chat, title: "Chat", cwd: "", command: "")
+        let panes = [chat, cook("local", menu: nil), cook("UD-25", menu: rehearsal),
+                     cook("UD-28", menu: bell), cook("UD-26", menu: rehearsal)]
+        #expect(CookGroup.group(panes).map { $0.menu?.title } == ["Rehearsal", "Bell", nil])
+        #expect(Sessions.rows(panes, board: ":board") == ["chiperus", ":board", "UD-25", "UD-26", "UD-28", "local"])
     }
 }
 

@@ -64,33 +64,36 @@ final class GlyphView: NSView {
 
 /// The model badge, as the prototype draws it at four fifths: the provider's mascot, the model, the effort on lilac.
 final class BadgeView: NSView {
-    private static let scale: CGFloat = 0.8, edge: CGFloat = 1.5 * scale, pad: CGFloat = 8 * scale, height: CGFloat = 18.22
+    private var scale: CGFloat { compact ? 0.69 : 0.8 }
+    private var edge: CGFloat { 1.5 * scale }
+    private var pad: CGFloat { 8 * scale }
+    var compact = false
     var pane: Pane? { didSet { needsDisplay = true; invalidateIntrinsicContentSize() } }
     /// The mascot's size as the prototype's SVGs give it, at four fifths.
-    private var mascot: NSSize { pane?.provider == "claude" ? NSSize(width: 19 * Self.scale, height: 14 * Self.scale) : NSSize(width: 13 * Self.scale, height: 16 * Self.scale) }
+    private var mascot: NSSize { pane?.provider == "claude" ? NSSize(width: 19 * scale, height: 14 * scale) : NSSize(width: 13 * scale, height: 16 * scale) }
     private var parts: (NSImage?, NSAttributedString, NSAttributedString)? {
         guard let pane, !pane.model.isEmpty else { return nil }
-        let size = 12.8 * Self.scale
-        let model = Style.text(pane.modelName, Style.body(size, "SemiBold"), Style.ink, lineHeight: 19.2 * Self.scale)
-        let effort = Style.text(pane.effort.prefix(1).uppercased() + pane.effort.dropFirst(), Style.body(size), Style.ink, lineHeight: 19.2 * Self.scale)
+        let size = 12.8 * scale, line = 19.2 * scale
+        let model = Style.text(pane.modelName, Style.body(size, "SemiBold"), Style.ink, lineHeight: line)
+        let effort = Style.text(pane.effort.prefix(1).uppercased() + pane.effort.dropFirst(), Style.body(size), Style.ink, lineHeight: line)
         return (Style.image(pane.provider), model, effort)
     }
     /// The three segments' widths; the effort's is nothing when the pane has no effort, as jstack's cooks have none.
     private var widths: (CGFloat, CGFloat, CGFloat) {
         guard let (_, m, e) = parts else { return (0, 0, 0) }
-        return (mascot.width + 2 * 6.4 * Self.scale, ceil(m.size().width) + 2 * Self.pad, e.length == 0 ? 0 : ceil(e.size().width) + 2 * Self.pad)
+        return (mascot.width + 12.8 * scale, ceil(m.size().width) + 2 * pad, e.length == 0 ? 0 : ceil(e.size().width) + 2 * pad)
     }
     override var intrinsicContentSize: NSSize {
         guard parts != nil else { return .zero }
         let (a, b, c) = widths
-        return NSSize(width: a + b + c + (c == 0 ? 3 : 4) * Self.edge, height: Self.height)
+        return NSSize(width: a + b + c + (c == 0 ? 3 : 4) * edge, height: 22.775 * scale)
     }
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         guard let (img, model, effort) = parts else { return }
-        let (a, b, _) = widths, e = Self.edge
+        let (a, b, _) = widths, e = edge
         let outer = NSRect(origin: .zero, size: intrinsicContentSize)
-        let box = NSBezierPath(roundedRect: outer.insetBy(dx: e / 2, dy: e / 2), xRadius: 7 * Self.scale, yRadius: 7 * Self.scale)
+        let box = NSBezierPath(roundedRect: outer.insetBy(dx: e / 2, dy: e / 2), xRadius: 7 * scale, yRadius: 7 * scale)
         let x1 = e + a, x2 = x1 + e + b
         Style.paper.setFill(); box.fill()
         NSGraphicsContext.saveGraphicsState()
@@ -102,9 +105,9 @@ final class BadgeView: NSView {
         Style.ink.setStroke(); box.lineWidth = e; box.stroke()
         let m = mascot
         img?.draw(in: NSRect(x: e + (a - m.width) / 2, y: (outer.height - m.height) / 2, width: m.width, height: m.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        let textY = (outer.height - 19.2 * Self.scale) / 2
-        model.draw(at: NSPoint(x: x1 + e + Self.pad, y: textY))
-        effort.draw(at: NSPoint(x: x2 + e + Self.pad, y: textY))
+        let textY = (outer.height - 19.2 * scale) / 2
+        model.draw(at: NSPoint(x: x1 + e + pad, y: textY))
+        effort.draw(at: NSPoint(x: x2 + e + pad, y: textY))
     }
 }
 
@@ -112,18 +115,53 @@ final class BadgeView: NSView {
 final class RowView: NSView {
     let id: String
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
+    var card = false
     var onClick: (String) -> Void = { _ in }
     init(id: String) { self.id = id; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        guard selected else { return }
+        guard card || selected else { return }
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.2, yRadius: 7.2)
-        Style.lilac.setFill(); path.fill()
-        Style.ink.setStroke(); path.lineWidth = 1; path.stroke()
+        (selected ? Style.lilac : Style.paper).setFill(); path.fill()
+        (selected ? Style.lilacDeep : Style.inkFaint).setStroke(); path.lineWidth = 1; path.stroke()
     }
     override func mouseDown(with event: NSEvent) { onClick(id) }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+}
+
+private final class CookControl: NSButton {
+    private static let square = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+        Style.rose.setFill()
+        NSRect(x: 3, y: 3, width: 10, height: 10).fill()
+        return true
+    }
+    private static let cross = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+        Style.ink.setStroke()
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: 4, y: 4)); path.line(to: NSPoint(x: 12, y: 12))
+        path.move(to: NSPoint(x: 4, y: 12)); path.line(to: NSPoint(x: 12, y: 4))
+        path.lineWidth = 1.5; path.lineCapStyle = .round; path.stroke()
+        return true
+    }
+
+    var mode: Pane.CookAction = .stop { didSet { if mode != oldValue { update() } } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false
+        imagePosition = .imageOnly
+        update()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func update() {
+        image = mode == .close ? Self.cross : Self.square
+        isEnabled = mode != .stopping
+        let name = mode == .close ? "Close stopped cook" : "Stop cook"
+        toolTip = name
+        setAccessibilityLabel(name)
+    }
 }
 
 /// The sidebar: the brand, the kitchen, its Chat, its Board and its cooks. Rows are laid out once per change in the
@@ -132,8 +170,9 @@ final class Sidebar: NSView {
     /// The Board row's id: a colon, which no tmux session name holds, so it is never a pane's.
     static let board = ":board"
     var onSelect: (String) -> Void = { _ in }
+    var onCookAction: (String, Pane.CookAction) -> Void = { _, _ in }
     private var rows: [String: RowView] = [:]
-    private var statusViews: [String: (GlyphView, NSTextField)] = [:]
+    private var statusViews: [String: (GlyphView, NSTextField, CookControl)] = [:]
     private var shown: [Pane] = []
     private var kitchen = ""
     private let dot = NSView()
@@ -144,11 +183,23 @@ final class Sidebar: NSView {
         Style.inkFaint.setFill(); NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
     }
 
-    private func label(_ text: String, _ font: NSFont, _ color: NSColor = Style.ink, lineHeight: CGFloat, underline: Bool = false, kern: CGFloat = 0) -> NSTextField {
-        let f = NSTextField(labelWithAttributedString: Style.text(text, font, color, lineHeight: lineHeight, underline: underline, kern: kern))
+    private func label(_ text: String, _ font: NSFont, _ color: NSColor? = nil, lineHeight: CGFloat, underline: Bool = false, kern: CGFloat = 0) -> NSTextField {
+        let f = NSTextField(labelWithAttributedString: Style.text(text, font, color ?? Style.ink, lineHeight: lineHeight, underline: underline, kern: kern))
         f.lineBreakMode = .byWordWrapping
         f.maximumNumberOfLines = 0
         return f
+    }
+
+    private func cardLabel(_ text: String, _ font: NSFont, colour: NSColor, lines: Int = 1) -> NSTextField {
+        let field = lines == 1 ? NSTextField(labelWithString: text) : NSTextField(wrappingLabelWithString: text)
+        field.font = font
+        field.textColor = colour
+        field.cell?.usesSingleLineMode = lines == 1
+        field.maximumNumberOfLines = lines
+        field.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
+        field.cell?.truncatesLastVisibleLine = lines > 1
+        field.toolTip = text
+        return field
     }
 
     /// A face: the role's mascot, or the agent's own badge. A program with no badge gets an empty ring, never Chip.
@@ -168,8 +219,10 @@ final class Sidebar: NSView {
 
     /// Rebuilds the rows when the panes, their order or their titles change; otherwise only statuses update.
     func show(kitchen: String, panes: [Pane], selected: String?) {
-        let structure = panes.map { [$0.id, $0.title, $0.model, $0.effort] }
-        if kitchen != self.kitchen || structure != shown.map({ [$0.id, $0.title, $0.model, $0.effort] }) {
+        let changed = panes.count != shown.count || zip(panes, shown).contains { a, b in
+            a.id != b.id || a.title != b.title || a.model != b.model || a.effort != b.effort || a.work != b.work
+        }
+        if kitchen != self.kitchen || changed {
             self.kitchen = kitchen
             rebuild(panes)
         }
@@ -188,11 +241,17 @@ final class Sidebar: NSView {
             dot.layer?.borderColor = (running ? Style.runEdge : Style.inkSoft).cgColor
             dot.toolTip = running ? "Running" : "Stopped"
         }
-        guard let (glyph, text) = statusViews[pane.id] else { return }
-        glyph.kind = pane.status.kind
-        // The step follows the glyph; with no glyph it starts where the glyph would.
-        text.frame.origin.x = glyph.frame.minX + (pane.status.kind == .ready ? 0 : 12 + 5.6)
-        if text.stringValue != pane.status.step { text.attributedStringValue = Style.text(pane.status.step, Style.body(12), Style.inkSoft, lineHeight: 16.8) }
+        guard let (glyph, text, control) = statusViews[pane.id], let mode = pane.cookAction else { return }
+        control.mode = mode
+        let status = pane.visibleStatus
+        glyph.kind = status.kind
+        let end = text.frame.maxX
+        let x = glyph.frame.minX + (status.kind == .ready ? 0 : 15)
+        if text.frame.minX != x { text.frame = NSRect(x: x, y: text.frame.minY, width: end - x, height: text.frame.height) }
+        if text.stringValue != status.step {
+            text.stringValue = status.step
+            text.toolTip = status.step
+        }
     }
 
     /// Lays the sidebar out at the prototype's measured sizes (`.scratch/play-pen-spike/measure-sidebar.ts`), in points.
@@ -256,35 +315,63 @@ final class Sidebar: NSView {
         addSubview(cooksLabel)
         y += line + 2 * rowPad
 
-        let cookTop = y, cookX: CGFloat = 49.16, textX: CGFloat = 32.78, textWidth: CGFloat = 144.28
-        for cook in panes where cook.kind == .cook {
-            let row = RowView(id: cook.id)
-            let title = label(cook.title, Style.body(14.4), lineHeight: line, underline: true)
-            let titleHeight = title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: textWidth, height: 1000)).height ?? line
-            title.frame = NSRect(x: textX, y: rowPad, width: textWidth, height: titleHeight)
-            let badge = BadgeView()
-            badge.pane = cook
-            let badgeSize = badge.intrinsicContentSize
-            badge.frame = NSRect(x: textX, y: title.frame.maxY + 2.29, width: badgeSize.width, height: badgeSize.height)
-            let statusY = (badgeSize.height > 0 ? badge.frame.maxY : title.frame.maxY) + 2.28
-            let glyph = GlyphView(frame: NSRect(x: textX, y: statusY + 2.39, width: 12, height: 12))
-            let step = label(cook.status.step, Style.body(12), Style.inkSoft, lineHeight: 16.8)
-            step.maximumNumberOfLines = 1
-            step.lineBreakMode = .byTruncatingTail
-            step.frame = NSRect(x: textX + 17.6, y: statusY, width: textWidth - 17.6, height: 16.8)
-            let height = step.frame.maxY + rowPad
-            row.frame = NSRect(x: cookX, y: y, width: edge - cookX, height: height)
-            // The face sits on the title's first line.
-            let face = avatar(["chipolata", "omp"].contains(cook.agent) ? cook.agent : nil)
-            face.frame = NSRect(x: 7.18, y: rowPad + (line - 24) / 2, width: 24, height: 24)
-            [face, title, badge, glyph, step].forEach(row.addSubview)
-            statusViews[cook.id] = (glyph, step)
-            add(row)
-            y += height
+        let cookX: CGFloat = 38.58, cardWidth = edge - cookX
+        for group in CookGroup.group(panes) {
+            let name = group.menu?.title ?? "No menu"
+            let heading = cardLabel(name.uppercased(), Style.mono(10, bold: true), colour: Style.inkSoft)
+            heading.frame = NSRect(x: cookX, y: y, width: cardWidth, height: 15)
+            heading.toolTip = name
+            addSubview(heading)
+            y += 18
+            for cook in group.cooks {
+                let row = cookCard(cook, width: cardWidth)
+                row.frame.origin = NSPoint(x: cookX, y: y)
+                add(row)
+                y += row.frame.height + 6
+            }
+            y += 4
         }
         rule(x: 23.19, from: nestTop, to: y)
-        if y > cookTop { rule(x: 40.97, from: cookTop, to: y) }
         setFrameSize(NSSize(width: Style.sidebar, height: max(y + 13.6, superview?.bounds.height ?? 0)))
+    }
+
+    private func cookCard(_ cook: Pane, width: CGFloat) -> RowView {
+        let row = RowView(id: cook.id), pad: CGFloat = 8, textX: CGFloat = 31
+        row.card = true
+        let control = CookControl(frame: NSRect(x: width - 29, y: 3, width: 26, height: 26))
+        control.target = self
+        control.action = #selector(cookControlClicked(_:))
+        let face = avatar(["chipolata", "omp"].contains(cook.agent) ? cook.agent : nil)
+        face.frame = NSRect(x: pad, y: pad, width: 18, height: 18)
+        let title = cardLabel(cook.title, Style.body(13, "Bold"), colour: Style.ink, lines: 2)
+        let titleWidth = control.frame.minX - textX
+        let titleHeight = min(32, ceil(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: titleWidth, height: 1000)).height ?? 16))
+        title.frame = NSRect(x: textX, y: pad, width: titleWidth, height: titleHeight)
+        [face, title, control].forEach(row.addSubview)
+
+        var y = max(face.frame.maxY, title.frame.maxY) + 4
+        if let details = cook.work?.label {
+            let meta = cardLabel(details, Style.body(11), colour: Style.inkSoft)
+            meta.frame = NSRect(x: textX, y: y - 1, width: width - textX - pad, height: 14)
+            row.addSubview(meta)
+            y += 16
+        }
+        let badge = BadgeView()
+        badge.compact = true
+        badge.pane = cook
+        let size = badge.intrinsicContentSize
+        badge.frame = NSRect(x: width - pad - size.width, y: y, width: size.width, height: size.height)
+        let glyph = GlyphView(frame: NSRect(x: pad, y: y + 2, width: 12, height: 12))
+        let step = cardLabel(cook.visibleStatus.step, Style.body(11.5), colour: Style.inkSoft)
+        step.frame = NSRect(x: pad + 15, y: y, width: max(0, badge.frame.minX - pad - 19), height: 15)
+        [glyph, step, badge].forEach(row.addSubview)
+        statusViews[cook.id] = (glyph, step, control)
+        row.setFrameSize(NSSize(width: width, height: y + max(18, size.height) + pad))
+        return row
+    }
+
+    @objc private func cookControlClicked(_ sender: CookControl) {
+        if let row = sender.superview as? RowView { onCookAction(row.id, sender.mode) }
     }
 
     private func add(_ row: RowView) {

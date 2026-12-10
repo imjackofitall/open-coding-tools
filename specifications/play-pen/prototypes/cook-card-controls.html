@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play Pen · Option B · Stop and clear</title>
+<style>
+:root{color-scheme:light;--paper:#f9f7ee;--card:#fffdf7;--ink:#26313d;--muted:#565960;--line:#d8d2c4;--lilac:#e2d9f2;--accent:#675285;--warn:#8b3836}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px Karla,system-ui,sans-serif}
+main{max-width:31rem;margin:44px auto;padding:0 20px}
+h1{font-size:27px;line-height:1.1;margin:0 0 8px;letter-spacing:-.025em}
+p{margin:0;color:var(--muted)}
+aside{width:min(100%,18.5rem);margin-top:24px}
+.group{font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:750;margin:0 0 6px;color:var(--muted)}
+.card{border:1px solid var(--accent);border-radius:9px;background:var(--lilac);padding:9px 10px;box-shadow:2px 2px 0 #33293d40}
+.identity{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:start;gap:7px}
+.face{width:22px;height:22px}
+.face .ln{stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.face .f-cook{fill:#e8d9bc}
+h2{margin:1px 0 0;font-size:13px;line-height:1.2;font-weight:750}
+.context{font-size:11px;line-height:1.2;color:var(--muted);margin:5px 0 0 29px}
+.footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px}
+.step{display:flex;align-items:center;gap:5px;font-size:11.5px;line-height:1.2}
+.spinner{width:8px;height:8px;border:1.4px solid var(--accent);border-right-color:transparent;border-radius:50%;flex:none}
+.stopped{color:var(--warn);font-size:12px;line-height:1}
+.badge{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;padding:2px 5px;border:1px solid #a49aab;border-radius:5px;background:var(--card);font-size:10px;font-weight:750}
+.badge svg{width:10px;height:12px}
+button{font:inherit;font-weight:750;cursor:pointer;color:var(--ink);border:1px solid var(--line);border-radius:6px;background:var(--card);padding:7px 12px}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.control{display:grid;place-items:center;width:28px;height:28px;margin:-3px -3px 0 0;padding:0;border:0;background:none;color:var(--ink)}
+.control svg{width:16px;height:16px}
+.stop-icon rect{fill:var(--warn)}
+.close-icon path{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+.control[data-action=stop] .close-icon,.control[data-action=clear] .stop-icon{display:none}
+.reset{font-size:12px;margin-top:18px}
+.empty{border:1px dashed var(--line);border-radius:9px;padding:16px;font-size:13px}
+dialog{width:min(22rem,calc(100vw - 32px));padding:20px;border:1px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);box-shadow:4px 5px 0 #33293d55}
+dialog::backdrop{background:#29253050}
+dialog h2{font-size:17px;margin:0 0 8px}
+dialog p{font-size:14px;line-height:1.35}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.actions [value=clear]{color:#fff;background:var(--warn);border-color:var(--warn)}
+</style>
+</head>
+<body>
+<main>
+  <h1>B · Grouped by menu</h1>
+  <p>Interaction prototype. No live cooks are changed.</p>
+  <aside aria-label="Cook sidebar">
+    <p class="group">Rehearsal</p>
+    <article id="cook" class="card" aria-labelledby="cook-title">
+      <div class="identity">
+        <svg class="face" viewBox="0 0 128 128" role="img" aria-label="Chipolata">
+  <circle class="ln f-cook" cx="64" cy="64" r="59"/>
+  <ellipse cx="64" cy="104" rx="27" ry="2.5" fill="#26313D" opacity=".12"/>
+  <path fill="#26313D" stroke="#FBF9F1" stroke-width="1.2" d="M55,70 H73 Q84,81 85,94 Q91,103 81,103 H47 Q37,103 43,94 Q44,81 55,70 Z"/>
+  <path fill="#FBD1A2" d="M56,78 Q64,82 72,78 Q73,91 64,96 Q55,91 56,78 Z M43,98 Q48,93 54,97 Q59,103 49,103 Q42,103 43,98 Z M85,98 Q80,93 74,97 Q69,103 79,103 Q86,103 85,98 Z"/>
+  <g transform="translate(64 54) scale(2.15)">
+    <path fill="#26313D" stroke="#76818D" stroke-width=".9" d="M-7,-12 C-15,-13 -17,-5 -16,4 Q-16,12 -12,13 C-7,14 -7,7 -8,0 Z M7,-12 C15,-13 17,-5 16,4 Q16,12 12,13 C7,14 7,7 8,0 Z"/>
+    <path fill="#26313D" stroke="#FBF9F1" stroke-width=".85" d="M0,-14 C-7,-14 -11,-9 -10,-2 C-10,5 -8,11 0,12 C8,11 10,5 10,-2 C11,-9 7,-14 0,-14 Z"/>
+    <path fill="#FBD1A2" d="M0,-1 C-4,-2 -8,1 -8,6 C-8,10 -4,12 0,12 C4,12 8,10 8,6 C8,1 4,-2 0,-1 Z"/>
+    <path fill="none" stroke="#FBD1A2" stroke-width="1.75" stroke-linecap="round" d="M-7,-7 Q-5,-8 -3,-6.9 M3,-6.9 Q5,-8 7,-7"/>
+    <path fill="#0A0E14" d="M-4.3,2.8 C-4.4,.5 4.4,.5 4.3,2.8 C4,4.4 1.5,6 0,6 C-1.5,6 -4,4.4 -4.3,2.8 Z"/>
+    <path fill="none" stroke="#26313D" stroke-width="1" stroke-linecap="round" d="M0,6 V8.1 M-4.1,7.8 Q-2.2,10 0,8.1 Q2.2,10 4.1,7.8"/>
+    <circle fill="#0A0E14" cx="-5.1" cy="-3.5" r="2.3"/><circle fill="#0A0E14" cx="5.1" cy="-3.5" r="2.3"/>
+    <circle fill="#FBF9F1" cx="-5.1" cy="-4" r=".95"/><circle fill="#FBF9F1" cx="5.1" cy="-4" r=".95"/>
+  </g>
+  <path class="ln f-coord" stroke-linejoin="round" d="M64,84 L56.5,80 Q55,84 56.5,88 Z M64,84 L71.5,80 Q73,84 71.5,88 Z"/>
+  <circle class="ln f-coord" cx="64" cy="84" r="2.2"/>
+</svg>
+        <h2 id="cook-title">Recover a stopped cook with uncommitted work</h2>
+        <button id="cook-action" class="control" type="button" data-action="stop" aria-label="Stop cook" title="Stop cook"><svg class="stop-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10"/></svg><svg class="close-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
+      </div>
+      <div class="context">UD-25 · station-keep</div>
+      <div class="footer">
+        <span class="step" role="status"><span id="running-icon" class="spinner" aria-hidden="true"></span><span id="stopped-icon" class="stopped" aria-hidden="true" hidden>✕</span><span id="step">Untangling the lead…</span></span>
+        <span class="badge"><svg xmlns="http://www.w3.org/2000/svg" class="agent-mascot" width="13" height="16" viewBox="0 0 10 12" shape-rendering="crispEdges" role="img" aria-label="Codex"><rect x="4" y="0" width="2" height="1" fill="#9db4ff"/><rect x="1" y="1" width="8" height="6" fill="#5b7cfa"/><rect x="0" y="3" width="1" height="2" fill="#5b7cfa"/><rect x="9" y="3" width="1" height="2" fill="#5b7cfa"/><rect x="2" y="2" width="6" height="4" fill="#1f2b6b"/><rect x="3" y="3" width="1" height="2" fill="#cfe0ff"/><rect x="6" y="3" width="1" height="2" fill="#cfe0ff"/><rect x="2" y="7" width="6" height="4" fill="#5b7cfa"/><rect x="1" y="8" width="1" height="2" fill="#5b7cfa"/><rect x="8" y="8" width="1" height="2" fill="#5b7cfa"/><rect x="3" y="11" width="1" height="1" fill="#5b7cfa"/><rect x="6" y="11" width="1" height="1" fill="#5b7cfa"/></svg>6.2 Sol</span>
+      </div>
+    </article>
+    <p class="empty" id="empty" role="status" hidden>No cooks in this menu.</p>
+    <button class="reset" id="reset" type="button">Reset prototype</button>
+  </aside>
+</main>
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+  <h2 id="confirm-title">Clear this stopped cook?</h2>
+  <p id="confirm-detail">This removes it from the sidebar. Its work and records stay.</p>
+  <div class="actions">
+    <button type="button" value="keep" autofocus>Keep cook</button>
+    <button type="button" value="clear">Clear cook</button>
+  </div>
+</dialog>
+<script>
+const byId = (id) => document.getElementById(id);
+const cook = byId('cook');
+const action = byId('cook-action');
+const confirm = byId('confirm');
+const reset = byId('reset');
+const empty = byId('empty');
+function setStopped(stopped) {
+  action.dataset.action = stopped ? 'clear' : 'stop';
+  const label = stopped ? 'Close stopped cook' : 'Stop cook';
+  action.title = label;
+  action.setAttribute('aria-label', label);
+  byId('running-icon').hidden = stopped;
+  byId('stopped-icon').hidden = !stopped;
+  byId('step').textContent = stopped ? 'Stopped' : 'Untangling the lead…';
+}
+action.addEventListener('click', () => {
+  if (action.dataset.action === 'stop') {
+    const wasFocused = document.activeElement === action;
+    action.disabled = reset.disabled = true;
+    byId('step').textContent = 'Stopping…';
+    setTimeout(() => {
+      setStopped(true);
+      action.disabled = reset.disabled = false;
+      if (wasFocused) action.focus();
+    }, 400);
+    return;
+  }
+  confirm.returnValue = '';
+  confirm.showModal();
+});
+for (const choice of confirm.querySelectorAll('button')) {
+  choice.addEventListener('click', () => confirm.close(choice.value));
+}
+confirm.addEventListener('close', () => {
+  if (confirm.returnValue !== 'clear') return;
+  cook.hidden = true;
+  empty.hidden = false;
+  reset.focus();
+});
+reset.addEventListener('click', () => {
+  setStopped(false);
+  cook.hidden = false;
+  empty.hidden = true;
+  action.focus();
+});
+</script>
+</body>
+</html>

@@ -601,6 +601,9 @@ func reviewRelaunches(c chefCall, stations []stationRecord) ([]map[string]string
 		if last == nil || last.Review.Slice != st.Slice || last.Card != st.Card {
 			continue
 		}
+		if last.Park != nil && last.Park.Operation == playPenStopKey(last.Kitchen, last.Allocation) {
+			continue
+		}
 		if gate := gateOf(c, st.Candidate); gate != nil && gate["receipt"] == last.Review.Receipt {
 			out = append(out, map[string]string{"allocation": last.Allocation, "candidate": st.Candidate, "card": st.Card})
 		}

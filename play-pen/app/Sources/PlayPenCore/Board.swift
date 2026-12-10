@@ -151,6 +151,6 @@ public struct BoardState: Equatable, Sendable {
 extension Sessions {
     /// The sidebar's rows in order, as ⌘↑, ⌘↓ and ⌘1 to ⌘9 step through them: the kitchen's Chat, its Board, then cooks.
     public static func rows(_ panes: [Pane], board: String) -> [String] {
-        panes.filter { $0.kind == .chat }.map(\.id) + [board] + panes.filter { $0.kind == .cook }.map(\.id)
+        panes.filter { $0.kind == .chat }.map(\.id) + [board] + CookGroup.group(panes).flatMap { $0.cooks.map(\.id) }
     }
 }

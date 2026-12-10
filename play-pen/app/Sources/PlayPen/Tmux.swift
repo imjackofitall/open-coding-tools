@@ -84,10 +84,39 @@ enum Tmux {
     /// The panes on the server now. Exited cooks a later cook in their station replaced are closed first.
     static func panes() -> [Pane] {
         ensureServer()
-        let panes = (try? run(Sessions.list())).map(Sessions.parse) ?? []
-        let gone = Sessions.superseded(panes)
-        for id in gone { _ = try? run(["kill-session", "-t", id]) }
-        return panes.filter { !gone.contains($0.id) }
+        let panes = (try? run(Sessions.list())).map(Sessions.parse)?.map(Cooks.read) ?? []
+        let gone = Set(Sessions.superseded(panes).filter { (try? clear($0)) != nil })
+        return gone.isEmpty ? panes : panes.filter { !gone.contains($0.id) }
+    }
+
+    static func clear(_ id: String) throws {
+        // The condition and the exact target are in one server command. Never clear a live pane
+        // or let tmux pick its current session when another session has disappeared.
+        guard !id.isEmpty, Sessions.name(id) == id else { throw PaneError("Not a cook session name.") }
+        let message = try run(["if-shell", "-F", "-t", "=\(id):", "#{pane_dead}",
+                               "kill-session -t =\(id)", "display-message -p 'The cook is still running.'"])
+        if !message.isEmpty { throw PaneError(message.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    static func stopUnmanaged(_ id: String) throws {
+        let state = try run(["display-message", "-p", "-t", "=\(id):", "#{pane_dead}\t#{pane_pid}"])
+        let fields = state.trimmingCharacters(in: .newlines).split(separator: "\t")
+        if fields.first == "1" { return }
+        guard fields.count == 2, let pid = pid_t(fields[1]), pid > 1, getpgid(pid) == pid, getsid(pid) == pid else {
+            throw PaneError("Could not identify this cook’s process group.")
+        }
+        guard kill(-pid, SIGTERM) == 0 else { throw PaneError(String(cString: strerror(errno))) }
+    }
+
+    static func waitForCookExit(_ ended: @escaping @Sendable () -> Void) throws -> Process {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: binary)
+        p.arguments = base + ["wait-for", Sessions.exitEvent]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { if $0.terminationStatus == 0 { ended() } }
+        try p.run()
+        return p
     }
 
     /// The shell line a Ghostty surface runs to show a pane.

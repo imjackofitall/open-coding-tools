@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -71,6 +72,40 @@ func main() {
 	os.Exit(dispatch(os.Args[1:]))
 }
 
+func runPlayPenCookCommand(args []string) int {
+	stop := args[0] == "__play-pen-stop"
+	if len(args) != 2 && !stop || len(args) != 3 && stop {
+		fmt.Fprintln(os.Stderr, "usage: jstack __play-pen-menus ROOT or __play-pen-stop ROOT ALLOCATION")
+		return 2
+	}
+	run := func() error {
+		host, err := initInstalled()
+		if err != nil {
+			return err
+		}
+		code, err := initIdentity(args[1])
+		if err != nil {
+			return err
+		}
+		if code.Root != args[1] || code.Worktree != code.Root {
+			return fmt.Errorf("not a kitchen's main checkout: %s", args[1])
+		}
+		if stop {
+			return playPenStop(context.Background(), host, code, args[2])
+		}
+		menus, err := playPenMenus(context.Background(), host, code)
+		if err != nil {
+			return err
+		}
+		return writeJSON(menus, "")
+	}
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 3
+	}
+	return 0
+}
+
 func dispatch(args []string) int {
 	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,chiperus,plans,binding,approve,destinations,events,lookup,sign} ..."
 	if len(args) == 0 {
@@ -100,6 +135,8 @@ func dispatch(args []string) int {
 			return 2
 		}
 		return runLaunchCook(host, args[1], args[2])
+	case "__play-pen-menus", "__play-pen-stop":
+		return runPlayPenCookCommand(args)
 	case "__main-check":
 		host, err := initInstalled()
 		if err != nil || len(args) != 6 {

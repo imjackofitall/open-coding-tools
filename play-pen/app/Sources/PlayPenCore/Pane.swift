@@ -1,9 +1,50 @@
 import Foundation
 
+public struct CookMenu: Codable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+
+    public init(id: String, title: String) { self.id = id; self.title = title }
+}
+
+public struct CookWork: Equatable, Sendable {
+    public let card: String
+    public let slice: String
+    public var menu: CookMenu?
+
+    public init(card: String, slice: String, menu: CookMenu? = nil) {
+        self.card = card; self.slice = slice; self.menu = menu
+    }
+
+    public var label: String { slice == card ? card : "\(card) · \(slice)" }
+}
+
+public struct CookGroup {
+    public let menu: CookMenu?
+    public private(set) var cooks: [Pane]
+
+    /// Groups keep the order of their first cook; cooks on no menu go last.
+    public static func group(_ panes: [Pane]) -> [CookGroup] {
+        var groups: [CookGroup] = [], index: [String: Int] = [:], ungrouped: [Pane] = []
+        for pane in panes where pane.kind == .cook {
+            guard let menu = pane.work?.menu else { ungrouped.append(pane); continue }
+            if let i = index[menu.id] {
+                groups[i].cooks.append(pane)
+            } else {
+                index[menu.id] = groups.count
+                groups.append(CookGroup(menu: menu, cooks: [pane]))
+            }
+        }
+        if !ungrouped.isEmpty { groups.append(CookGroup(menu: nil, cooks: ungrouped)) }
+        return groups
+    }
+}
+
 /// One pane: a kitchen's Chat (Chiperus) or a cook's Chat. Its process lives in a session on Play Pen's tmux server,
 /// named by `id`, so the session is the record: the pane list is read back from tmux, never kept twice.
 public struct Pane: Equatable, Sendable {
     public enum Kind: String, Sendable { case chat, cook }
+    public enum CookAction: Equatable, Sendable { case stop, stopping, close }
 
     public var id: String
     public var kind: Kind
@@ -14,6 +55,25 @@ public struct Pane: Equatable, Sendable {
     public var effort: String
     public var status: Status
     public internal(set) var exited = false
+    public var work: CookWork?
+    public var stopping = false
+
+    public var cookAction: CookAction? {
+        guard kind == .cook else { return nil }
+        return stopping ? .stopping : exited ? .close : .stop
+    }
+
+    public var visibleStatus: Status {
+        stopping ? Status(kind: .working, step: "Stopping…") : status
+    }
+
+    public var managedRoot: String? {
+        guard kind == .cook else { return nil }
+        let args = Self.words(command)
+        guard args.count == 4, args[1] == "__launch-cook", args[3] == id,
+              args[2].hasPrefix("/"), URL(fileURLWithPath: args[0]).lastPathComponent == "jstack" else { return nil }
+        return args[2]
+    }
 
     public init(id: String, kind: Kind, title: String, cwd: String, command: String, model: String = "", effort: String = "", status: Status = .ready) {
         self.id = id; self.kind = kind; self.title = title; self.cwd = cwd; self.command = command

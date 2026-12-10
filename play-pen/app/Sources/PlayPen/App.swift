@@ -14,6 +14,10 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var board: BoardView?
     /// Made the first time Settings is opened.
     var settings: SettingsWindow?
+    private var stopRequests: Set<String> = []
+    private var exitWatcher: Process?
+    private var menuCards: Set<String> = []
+    private var menus: [String: CookMenu] = [:]
 
     let window: NSWindow
     let sidebar = Sidebar()
@@ -42,6 +46,7 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
         trace("built")
         refresh(prefetched)
         trace("sidebar")
+        watchCookExits()
         window.makeKeyAndOrderFront(nil)
         trace("window")
         DispatchQueue.main.async { [self] in
@@ -64,6 +69,13 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
+    func applicationWillTerminate(_ note: Notification) {
+        guard let watcher = exitWatcher else { return }
+        exitWatcher = nil
+        watcher.terminationHandler = nil
+        if watcher.isRunning { watcher.terminate() }
+    }
+
     // MARK: Panes
 
     func chiperus() -> Pane {
@@ -74,12 +86,117 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Reads the panes and their titles back from tmux. A session that is gone takes its surface with it.
     func refresh(_ read: [Pane] = Tmux.panes()) {
-        panes = read
+        stopRequests.formIntersection(read.lazy.filter { !$0.exited }.map(\.id))
+        panes = read.map { pane in
+            var pane = pane
+            if stopRequests.contains(pane.id) { pane.stopping = true }
+            if let card = pane.work?.card { pane.work?.menu = menus[card] }
+            return pane
+        }
+        loadMenus()
         for id in surfaces.keys where !panes.contains(where: { $0.id == id }) { surfaces.removeValue(forKey: id).map { $0.free(); $0.removeFromSuperview() } }
         sidebar.show(kitchen: kitchen, panes: panes, selected: selected)
         if let pane = panes.first(where: { $0.id == selected }) { showStatus(pane) }
         updateBell()
         if let selected, selected != Sidebar.board, !panes.contains(where: { $0.id == selected }) { self.selected = nil; select(panes.first?.id) }
+    }
+
+    private func loadMenus() {
+        let cards = Set(panes.compactMap { $0.work?.card })
+        guard cards != menuCards else { return }
+        menuCards = cards
+        if cards.isEmpty { return }
+        let root = root
+        Task {
+            do {
+                let resolved = try await Task.detached { try Cooks.menus(root: root) }.value
+                guard cards == menuCards else { return }
+                menus = resolved
+                refresh()
+            } catch {
+                NSLog("Play Pen could not read cook menus: %@", String(describing: error))
+            }
+        }
+    }
+
+    private func watchCookExits() {
+        do {
+            exitWatcher = try Tmux.waitForCookExit { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.exitWatcher != nil else { return }
+                    self.watchCookExits()
+                    self.refresh()
+                }
+            }
+        } catch {
+            exitWatcher = nil
+            NSLog("Play Pen could not watch cook exits: %@", String(describing: error))
+        }
+    }
+
+    private func actOnCook(_ id: String, requested: Pane.CookAction) {
+        refresh()
+        guard let pane = panes.first(where: { $0.id == id }), pane.cookAction == requested else { return }
+        switch requested {
+        case .stop: stopCook(pane)
+        case .stopping: break
+        case .close: confirmClear(pane.id)
+        }
+    }
+
+    private func stopCook(_ pane: Pane) {
+        stopRequests.insert(pane.id)
+        refresh()
+        Task {
+            do {
+                try await Task.detached { try Cooks.stop(pane) }.value
+                if pane.managedRoot != nil { stopRequests.remove(pane.id) }
+                refresh()
+                // A local command can ignore TERM; jstack already owns the timeout for its cooks.
+                if stopRequests.contains(pane.id) {
+                    try await Task.sleep(for: .seconds(3))
+                    refresh()
+                    if stopRequests.contains(pane.id) { throw PaneError("The cook did not stop after the request.") }
+                }
+            } catch {
+                stopRequests.remove(pane.id)
+                refresh()
+                cookError("Could not stop this cook", error)
+            }
+        }
+    }
+
+    private func confirmClear(_ id: String) {
+        guard window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Clear this stopped cook?"
+        alert.informativeText = "This removes it from the sidebar. Its work and records stay."
+        let keep = alert.addButton(withTitle: "Keep cook")
+        keep.keyEquivalent = "\r"
+        alert.addButton(withTitle: "Clear cook").keyEquivalent = ""
+        let sheet = alert.window
+        sheet.initialFirstResponder = keep
+        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak sheet] event in
+            guard let sheet, event.window === sheet, event.charactersIgnoringModifiers == "\u{1b}" else { return event }
+            self?.window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            return nil
+        }
+        alert.beginSheetModal(for: window) { [weak self] result in
+            if let escape { NSEvent.removeMonitor(escape) }
+            guard let self, result == .alertSecondButtonReturn else { return }
+            self.refresh()
+            guard self.panes.first(where: { $0.id == id })?.cookAction == .close else { return }
+            do { try Tmux.clear(id) }
+            catch { self.cookError("Could not clear this cook", error) }
+            self.refresh()
+        }
+    }
+
+    private func cookError(_ message: String, _ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = String(describing: error)
+        alert.beginSheetModal(for: window)
     }
 
     func applicationDidBecomeActive(_ note: Notification) { if Terminal.shared != nil { refresh() } }
@@ -163,10 +280,11 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func showStatus(_ pane: Pane) {
         let cook = pane.kind == .cook
-        paneGlyph.isHidden = !cook || pane.status.kind == .ready
+        let status = pane.visibleStatus
+        paneGlyph.isHidden = !cook || status.kind == .ready
         paneStep.isHidden = !cook
-        paneGlyph.kind = pane.status.kind
-        paneStep.stringValue = pane.status.step
+        paneGlyph.kind = status.kind
+        paneStep.stringValue = status.step
         layoutPaneBar()
     }
 
@@ -220,6 +338,7 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
         scroll.documentView = sidebar
         sidebar.frame = NSRect(x: 0, y: 0, width: Style.sidebar, height: scroll.bounds.height)
         sidebar.onSelect = { [weak self] id in self?.select(id) }
+        sidebar.onCookAction = { [weak self] id, action in self?.actOnCook(id, requested: action) }
         content.addSubview(scroll)
 
         let main = Flipped(frame: NSRect(x: Style.sidebar, y: 0, width: content.bounds.width - Style.sidebar, height: content.bounds.height))

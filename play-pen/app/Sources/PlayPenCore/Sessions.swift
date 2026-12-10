@@ -5,6 +5,7 @@ import Foundation
 /// runs them.
 public enum Sessions {
     public static let socket = "play-pen"
+    public static let exitEvent = "play-pen-cook-exit"
     static let fields = ["session_name", "@kind", "@title", "@cwd", "@command", "@model", "@effort", "session_created", "pane_dead", "pane_title"]
 
     /// The tmux config Play Pen's server starts with: no status bar, keys straight through, passthrough on so
@@ -24,6 +25,7 @@ public enum Sessions {
         set -g exit-empty off
         set -g set-titles on
         set -g set-titles-string "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
+        set-hook -g pane-died 'wait-for -S \(exitEvent)'
         """
 
     /// launchd's label for the server's job. It names the socket's folder too, so a test copy of Play Pen on its own
@@ -75,7 +77,7 @@ public enum Sessions {
     public static func superseded(_ panes: [Pane]) -> [String] {
         let cooks = panes.filter { $0.kind == .cook }
         return cooks.enumerated().compactMap { i, p in
-            p.exited && cooks[(i + 1)...].contains { $0.cwd == p.cwd } ? p.id : nil
+            p.cookAction == .close && cooks[(i + 1)...].contains { $0.cwd == p.cwd } ? p.id : nil
         }
     }
 

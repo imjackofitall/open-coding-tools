@@ -75,13 +75,27 @@ title: Play Pen
 - The app's logo, beside "Play Pen", is Chip's round badge.
 - **Chipwarden** has Overview and Chat. They cover every kitchen. Its Chat row shows Chipwarden's mascot.
 - A **kitchen** has Overview, Chat, Board and Cooks. The green dot marks a running kitchen, and the chevron marks the open one. Its Chat row shows Chiperus's mascot.
-- A **cook** row shows Chipolata's mascot, then its slice, the mascot of the model it runs, and its status: a spinner and the step it is on while it works, or a pause mark and who parked it. Opening a cook shows its Overview and Chat.
+- **Cooks** are compact cards grouped by menu. A smaller title sits beside the cook's own avatar, with the card ID and slice below it. The model and effort badge stays beside the status. Cooks without a menu sit under **No menu**. The card body opens the cook's pane.
 - The highlight marks the screen you are on.
 
 
 ```prototype
 src: prototypes/sidebar.html
-title: Play Pen sidebar
+title: Play Pen sidebar navigation
+```
+
+### Stop and ==clear a cook==
+
+- A running cook has a red square in the top right, with no frame or label. Its accessible name is **Stop cook**. It asks the owner of the cook to stop it and leaves the card in the sidebar. While it stops, the control is disabled and the status says **Stopping**. For a managed cook, wait for jstack to confirm the stop rather than assuming the pane's exit means the station is safe. If the stop fails, show why and leave the cook visible.
+- Once the cook has exited, show its final status and replace the square in the same spot with a plain **×**, named **Close stopped cook**. The × asks **Clear this stopped cook?** with exactly two choices: **Keep cook** and **Clear cook**. **Keep cook** has focus first, and Escape does the same thing.
+- **Clear cook** removes only the exited pane from the sidebar. It does not archive the card, delete its station or discard edits or records.
+
+```prototype
+src: prototypes/cook-card-controls.html
+title: Compact cook card with stop and clear
+sizes:
+  - { name: Wide, width: 740, height: 460 }
+  - { name: Narrow, width: 320, height: 460 }
 ```
 
 
