@@ -171,9 +171,9 @@ final class PlayPen: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func updateBell() {
-        let waiting = panes.filter { $0.status.kind == .needsYou }
-        bell.toolTip = waiting.isEmpty ? "Nothing needs you" : "Needs you: " + waiting.map { $0.kind == .chat ? "Chiperus" : $0.title }.joined(separator: ", ")
-        bell.badge = waiting.isEmpty ? nil : .count(waiting.count)
+        let attention = PaneBell(panes)
+        bell.toolTip = attention.waiting.isEmpty ? "Nothing needs you" : "Needs you: " + attention.waiting.map { $0.kind == .chat ? "Chiperus" : $0.title }.joined(separator: ", ")
+        bell.badge = attention.count.map { .count($0) }
     }
 
     @objc func bellClicked() { if let first = panes.first(where: { $0.status.kind == .needsYou }) { select(first.id) } }

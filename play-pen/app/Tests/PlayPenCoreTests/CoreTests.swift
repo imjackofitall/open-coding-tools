@@ -23,6 +23,18 @@ import Testing
 }
 
 @Suite struct PaneTests {
+    @Test func theBellCountsPanesThatNeedYou() {
+        let waiting = Status(kind: .needsYou, step: "Choose a guide")
+        var chat = Pane(id: "chat", kind: .chat, title: "Chat", cwd: "", command: "", status: waiting)
+        var cook = Pane(id: "cook", kind: .cook, title: "Cook", cwd: "", command: "", status: waiting)
+        let ready = Pane(id: "ready", kind: .cook, title: "Ready", cwd: "", command: "")
+
+        #expect(PaneBell([chat, ready, cook]).count == 2)
+        chat.status = .ready
+        #expect(PaneBell([chat, ready, cook]).count == 1)
+        cook.status = .ready
+        #expect(PaneBell([chat, ready, cook]).count == nil)
+    }
     @Test func namesModelsAsTheBadgeDoes() {
         #expect(Pane(id: "a", kind: .cook, title: "", cwd: "", command: "", model: "openai-codex/gpt-6.2-sol").modelName == "6.2 Sol")
         #expect(Pane(id: "a", kind: .cook, title: "", cwd: "", command: "", model: "anthropic/claude-sonnet-5-5").modelName == "Sonnet 5.5")
