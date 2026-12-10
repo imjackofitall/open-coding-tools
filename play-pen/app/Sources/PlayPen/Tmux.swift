@@ -81,10 +81,13 @@ enum Tmux {
     /// options were changed, still gets them.
     private static let configured: Void = { _ = try? run(["source-file", configPath]) }()
 
-    /// The panes on the server now.
+    /// The panes on the server now. Stopped cooks a later cook in their station replaced are closed first.
     static func panes() -> [Pane] {
         ensureServer()
-        return (try? run(Sessions.list())).map(Sessions.parse) ?? []
+        let panes = (try? run(Sessions.list())).map(Sessions.parse) ?? []
+        let gone = Sessions.superseded(panes)
+        for id in gone { _ = try? run(["kill-session", "-t", id]) }
+        return panes.filter { !gone.contains($0.id) }
     }
 
     /// The shell line a Ghostty surface runs to show a pane.

@@ -34,6 +34,9 @@ import Testing
         #expect(agent("/Users/me/.chipolata/bin/chipolata --workspace /tmp/w") == "chipolata")
         #expect(agent("omp --restore '/x/y.jsonl'") == "omp")
         #expect(agent("/usr/local/bin/codex") == "codex")
+        // jstack's cook launcher, quoted because its path has a space, runs Chipolata.
+        #expect(agent("'/Users/me/Library/Application Support/jstack/bin/jstack' __launch-cook /k a1") == "chipolata")
+        #expect(agent("'/Users/me/Library/Application Support/jstack/bin/jstack' card list") == "jstack")
     }
 }
 
@@ -51,6 +54,17 @@ import Testing
         #expect(panes[2].title == "Second")
         #expect(panes[1].status == Status(kind: .stopped, step: "Exited with status 2"))
         #expect(panes[0].status == .ready)
+    }
+
+    @Test func closesOnlyStoppedCooksALaterCookInTheSameStationReplaced() {
+        func cook(_ id: String, _ cwd: String, stopped: Bool) -> Pane {
+            Pane(id: id, kind: .cook, title: "", cwd: cwd, command: "", status: stopped ? Status(kind: .stopped, step: "Exited with status 0") : .ready)
+        }
+        let panes = [cook("old", "/s/UD-24", stopped: true), cook("other", "/s/UD-25", stopped: true),
+                     cook("older", "/s/UD-24", stopped: true), cook("now", "/s/UD-24", stopped: false)]
+        // UD-25's last cook keeps its last words; UD-24's replaced cooks go, its live one stays.
+        #expect(Sessions.superseded(panes) == ["old", "older"])
+        #expect(Sessions.superseded([cook("last", "/s/UD-24", stopped: true)]).isEmpty)
     }
 
     @Test func opensTheRunningChatsKitchenWhenGivenNoFolder() {

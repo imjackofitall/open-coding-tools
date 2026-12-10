@@ -34,10 +34,25 @@ public struct Pane: Equatable, Sendable {
     public var provider: String { model.hasPrefix("anthropic/") ? "claude" : "codex" }
 
     /// The agent the pane runs, from its command's program: "chipolata", "omp", or the program's own name, so a
-    /// pane shows its own agent's face and never Chip's unless it is Chipolata.
+    /// pane shows its own agent's face and never Chip's unless it is Chipolata. jstack's cook launcher,
+    /// `jstack __launch-cook`, always runs `chipolata --managed-cook`, so its panes are Chipolata's.
     public var agent: String {
-        let program = command.split(separator: " ").first.map(String.init) ?? ""
-        return URL(fileURLWithPath: program).lastPathComponent
+        let words = Pane.words(command)
+        let program = URL(fileURLWithPath: words.first ?? "").lastPathComponent
+        return program == "jstack" && words.dropFirst().first == "__launch-cook" ? "chipolata" : program
+    }
+
+    /// A shell line's words, honouring single quotes as jstack's shellQuote writes them, so a path such as
+    /// "Application Support" stays one word.
+    static func words(_ line: String) -> [String] {
+        var words: [String] = [], word = "", quoted = false, started = false
+        for c in line {
+            if c == "'" { quoted.toggle(); started = true }
+            else if c == " " && !quoted { if started { words.append(word) }; word = ""; started = false }
+            else { word.append(c); started = true }
+        }
+        if started { words.append(word) }
+        return words
     }
 }
 

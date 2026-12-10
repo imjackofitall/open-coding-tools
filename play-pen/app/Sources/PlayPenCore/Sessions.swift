@@ -65,6 +65,15 @@ public enum Sessions {
         return rows.sorted { key($0) < key($1) }.map(\.0)
     }
 
+    /// Stopped cook panes a later cook in the same station has replaced, in `parse`'s order. Their last words
+    /// answered "why did it stop?" only until the station got its next cook, so the app closes them.
+    public static func superseded(_ panes: [Pane]) -> [String] {
+        let cooks = panes.filter { $0.kind == .cook }
+        return cooks.enumerated().compactMap { i, p in
+            p.status.kind == .stopped && cooks[(i + 1)...].contains { $0.cwd == p.cwd } ? p.id : nil
+        }
+    }
+
     /// The kitchen Play Pen shows: the folder it was given, else the folder its running Chat was started in, so opening
     /// the app from the Dock or Finder, which gives no folder, still shows the kitchen.
     public static func kitchen(_ given: String?, _ panes: [Pane], _ here: String) -> String {
