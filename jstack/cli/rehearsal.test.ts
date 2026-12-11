@@ -168,3 +168,42 @@ test("R-JSTK-55 live manifest passes when live checkouts stay untouched and fail
     (err: unknown) => err instanceof RehearsalFailure && err.step === "Verify live kitchen stayed untouched" && err.output.includes("working tree status changed"),
   );
 });
+
+test("R-JSTK-55 ignores live display history ticks while still catching other .scratch/dash changes", async t => {
+  const dir = temporary(t);
+  const liveCode = path.join(dir, "live-code");
+  const livePlans = path.join(dir, "live-plans");
+  const liveHome = path.join(dir, "live-home");
+  const runRoot = path.join(dir, "run");
+  const cloneCode = path.join(runRoot, "code");
+  const dashHistory = path.join(liveCode, ".scratch", "dash", "history");
+  for (const d of [liveCode, livePlans, liveHome, runRoot, path.join(cloneCode, ".git", "jstack"), dashHistory]) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+  for (const repo of [liveCode, livePlans]) {
+    await rehearsalStep("init repo", "/usr/bin/git", ["init", "--quiet", repo], { cwd: dir });
+    fs.writeFileSync(path.join(repo, ".gitignore"), ".scratch/\n");
+    await rehearsalStep("add", "/usr/bin/git", ["-C", repo, "add", ".gitignore"]);
+    await rehearsalStep("commit", "/usr/bin/git", ["-C", repo, "-c", "user.name=Test", "-c", "user.email=t@e.test", "-c", "commit.gpgSign=false", "commit", "--quiet", "-m", "init"]);
+  }
+  fs.mkdirSync(path.join(liveCode, ".git", "jstack"), { recursive: true });
+  fs.writeFileSync(path.join(liveCode, ".git", "jstack", "owner.pub"), "live-key\n");
+  fs.writeFileSync(path.join(cloneCode, ".git", "jstack", "owner.pub"), "clone-key\n");
+
+  const manifest = await captureLiveManifest({ root: runRoot, sourceCode: liveCode, sourcePlans: livePlans, liveHome }, rehearsalStep);
+  const future = new Date(Date.now() + 2_000);
+  const doraFile = path.join(dashHistory, "dora.deploysPerWeek.jsonl");
+  fs.writeFileSync(doraFile, "{\"t\":1,\"v\":0}\n");
+  fs.utimesSync(doraFile, future, future);
+
+  const proof = await verifyLiveManifest({ root: runRoot, code: cloneCode, sourceCode: liveCode, sourcePlans: livePlans }, rehearsalStep, manifest);
+  assert.equal(proof.watchedRootsUnchanged, true);
+
+  const dashPid = path.join(liveCode, ".scratch", "dash", "dash.pid");
+  fs.writeFileSync(dashPid, "12345\n");
+  fs.utimesSync(dashPid, future, future);
+  await assert.rejects(
+    () => verifyLiveManifest({ root: runRoot, code: cloneCode, sourceCode: liveCode, sourcePlans: livePlans }, rehearsalStep, manifest),
+    (err: unknown) => err instanceof RehearsalFailure && err.step === "Verify live kitchen stayed untouched" && err.output.includes("dash.pid"),
+  );
+});

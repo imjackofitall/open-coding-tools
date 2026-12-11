@@ -223,13 +223,19 @@ export async function verifyLiveManifest(
   if (manifest.liveOwnerPubSha256 && clonePubHash === manifest.liveOwnerPubSha256) {
     throw new RehearsalFailure("Verify live kitchen stayed untouched", ["compare", clonePubPath], "The disposable clone shares the live kitchen's owner.pub.");
   }
+  const dashDir = path.join(run.sourceCode, ".scratch", "dash");
+  const dashRoot = fs.existsSync(dashDir) ? fs.realpathSync(dashDir) : null;
   const touched: string[] = [];
   for (const dir of manifest.watchedRoots) {
     if (!fs.existsSync(dir)) {
       touched.push(`removed: ${dir}`);
       continue;
     }
-    const found = (await step(`Check live directory ${dir}`, "/usr/bin/find", [dir, "-newer", manifest.markerFile, "-print"], { timeout: 15_000 })).trim();
+    // The live display's idle sampler appends hourly points to .scratch/dash/history while the server runs.
+    const args = dir === dashRoot
+      ? [dir, "-path", path.join(dir, "history"), "-prune", "-o", "-newer", manifest.markerFile, "-print"]
+      : [dir, "-newer", manifest.markerFile, "-print"];
+    const found = (await step(`Check live directory ${dir}`, "/usr/bin/find", args, { timeout: 15_000 })).trim();
     if (found) touched.push(...found.split("\n").slice(0, 20));
   }
   if (touched.length > 0) {
