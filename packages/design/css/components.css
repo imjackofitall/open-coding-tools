@@ -2,13 +2,37 @@
    Each is a panel card in Blue and Clean; sketchbook-docs.css and the Sketchbook block below draw
    them as the system's sketched surfaces. */
 
-/* Code blocks: a card; the inline key-cap pill is undone inside one. */
+/* Non-glow SynthWave '84 palette for code blocks, shared with kit/terminal.ts. */
+:root {
+  --code-paper: #262335;
+  --code-ink: #ffffff;
+  --code-pink: #ff7edb;
+  --code-bracket: #36f9f6;
+  --code-tag: #72f1b8;
+  --code-keyword: #fede5d;
+  --code-string: #ff8b39;
+  --code-comment: #a79ac6;
+  --code-add: #09f7a0;
+  --code-remove: #fe4450;
+}
+
+/* Code blocks: SynthWave '84 without glow; the inline key-cap pill is undone inside one. */
 pre {
-  margin: 1.25rem 0; padding: .9rem 1.1rem; font: .86rem/1.55 var(--mono); font-variant-ligatures: none;
-  background: var(--panel); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow);
+  margin: 1.25rem 0; padding: .95rem 1.15rem; font: .86rem/1.6 var(--mono); font-variant-ligatures: none;
+  background: var(--code-paper); color: var(--code-ink); border: var(--card-border); border-radius: var(--radius-s); box-shadow: var(--card-shadow);
 }
 /* The code scrolls, not the card, in every scheme, so one keyboard stop (the code's tabindex) reaches it. */
-pre code { display: block; overflow-x: auto; font: inherit; font-variant-ligatures: none; padding: 0; border: 0; box-shadow: none; background: none; white-space: pre; }
+pre code { display: block; overflow-x: auto; font: inherit; font-variant-ligatures: none; padding: 0; border: 0; box-shadow: none; background: none; color: var(--code-ink); white-space: pre; }
+pre code:focus-visible { outline: 2px dashed var(--code-bracket); outline-offset: 2px; }
+pre ::selection { background: color-mix(in srgb, var(--code-pink) 35%, transparent); }
+.tok-kw { color: var(--code-keyword); }
+.tok-fn { color: var(--code-bracket); }
+.tok-type { color: var(--code-pink); }
+.tok-str { color: var(--code-string); }
+.tok-tag { color: var(--code-tag); }
+.tok-cmt { color: var(--code-comment); font-style: italic; }
+.tok-add { color: var(--code-add); }
+.tok-del { color: var(--code-remove); }
 
 blockquote { margin: 1.25rem 0; padding: .1rem 0 .1rem 1.1rem; border-left: 3px solid var(--accent); color: var(--secondary); }
 
@@ -189,11 +213,12 @@ figure.diagram figcaption { max-width: none; text-align: center; }
    its pastels with dark ink, and every node and line goes through the same wobble as the page. */
 :root[data-scheme="sketchbook"] .cards .card,
 :root[data-scheme="sketchbook"] figure.diagram,
-:root[data-scheme="sketchbook"] pre { background: none; border: 0; box-shadow: none; border-radius: 0; }
+:root[data-scheme="sketchbook"] pre.sk { background: none; border: 0; box-shadow: none; border-radius: 0; }
 :root[data-scheme="sketchbook"] .cards { gap: 1.9rem; }
 :root[data-scheme="sketchbook"] .cards .card strong { font: 800 22px/1.15 var(--display); letter-spacing: -.02em; color: var(--ink); }
 :root[data-scheme="sketchbook"] .cards .card:hover { --lift: 2px; }
-:root[data-scheme="sketchbook"] pre { padding: 16px 20px; }
+:root[data-scheme="sketchbook"] pre.sk { padding: 16px 20px; }
+:root[data-scheme="sketchbook"] pre.sk::after { background: var(--code-paper); }
 :root[data-scheme="sketchbook"] blockquote { border-left: 1.4px dashed var(--ink-faint); }
 :root[data-scheme="sketchbook"] .foot { border-top: 1.4px dashed var(--ink-faint); font: 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 /* The links are paths, and paths are case-sensitive: shown as they are. */
@@ -436,7 +461,7 @@ figure.prototype {
 .proto-stage { padding: 16px; background: color-mix(in srgb, var(--inset) 88%, var(--shadow)); box-shadow: inset 0 2px 4px color-mix(in srgb, var(--shadow) 12%, transparent); overflow: hidden; }
 .proto-device { position: relative; margin: 0 auto; }
 .proto-device iframe { position: absolute; top: 0; left: 0; border: 0; border-radius: 6px; outline: 1px solid var(--hairline); background: #fff; transform-origin: 0 0; }
-.proto-code { margin: 0; max-height: 70vh; overflow: auto; padding: 1rem 1.25rem; border: 0; border-radius: 0; font: .8rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); color: var(--primary); }
+.proto-code { margin: 0; max-height: 70vh; overflow: auto; padding: 1rem 1.25rem; border: 0; border-radius: 0; font: .8rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-paper); color: var(--code-ink); }
 
 /* A requirements block (kit/requirements.ts): a user story, then its requirements folded behind short IDs. The
    status shows as the dot's shape and colour and, opened, in words. */
@@ -601,3 +626,60 @@ figure.prototype {
   @media (max-width: 1000px) {
     .annotated { grid-template-columns: minmax(0, 1fr); width: auto; margin-inline: 0; }
   }
+
+/* Skills catalogue and live SKILL.md sheets (specifications/skills/). */
+.skills-toolbar { display: flex; flex-wrap: wrap; gap: .65rem .8rem; align-items: center; margin: 1.5rem 0 1.75rem; }
+.skills-search { position: relative; flex: 1 1 14rem; max-width: 22rem; }
+.skills-search::after { content: ""; position: absolute; inset: 0; border: var(--line, 1.5px) solid var(--ink, var(--outline)); border-radius: 10px 13px 9px 12px; background: var(--paper, var(--panel)); pointer-events: none; z-index: 0; }
+.skills-search input { position: relative; z-index: 1; width: 100%; border: 0; background: transparent; padding: .5rem .75rem .5rem 2rem; font: 500 .9rem var(--font, inherit); color: var(--primary); outline: none; }
+.skills-search .skills-search-icon { position: absolute; left: .65rem; top: 50%; transform: translateY(-50%); z-index: 1; color: var(--secondary); font-size: .95rem; pointer-events: none; }
+.skills-search:focus-within { outline: 2px dashed var(--primary); outline-offset: 3px; border-radius: 6px; }
+.skills-filters { display: flex; flex-wrap: wrap; gap: .4rem; }
+.skills-filter { position: relative; border: 1.4px solid var(--ink-faint, var(--hairline)); border-radius: 999px; background: var(--paper, var(--panel)); padding: .35rem .75rem; font: 700 .8rem/1.2 var(--font, inherit); color: var(--secondary); cursor: pointer; }
+.skills-filter:hover { border-color: var(--primary); color: var(--primary); }
+.skills-filter[aria-pressed="true"] { border-color: var(--ink, var(--primary)); background: var(--lemon, var(--inset)); color: var(--ink-on-pastel, var(--primary)); }
+.skills-group { margin-top: 2rem; }
+.skills-group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; margin-bottom: .9rem; padding-bottom: .35rem; border-bottom: 1.4px dashed var(--ink-faint, var(--hairline)); }
+.skills-group-head h2 { margin: 0; font-size: 1.45rem; }
+.skills-group-path { font: 500 .78rem var(--mono); color: var(--secondary); }
+.skills-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.15rem; }
+.skill-card { display: flex; flex-direction: column; padding: 1rem 1.1rem; color: var(--primary); text-decoration: none; transition: transform .14s ease; }
+.skill-card:hover { transform: translate(-1px, -2px); text-decoration: none; }
+.skill-card[hidden] { display: none; }
+.skill-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; margin-bottom: .45rem; }
+.skill-card-title { font: 700 1.08rem/1.22 var(--display, var(--font-round, inherit)); color: var(--primary); }
+.skill-card-badges { display: flex; flex-wrap: wrap; gap: .3rem; justify-content: flex-end; flex: none; }
+.skill-pill { display: inline-flex; align-items: center; padding: .1rem .55rem; border: 1.3px solid var(--ink, var(--primary)); border-radius: 999px; font: 700 .68rem/1.4 var(--mono); color: var(--ink-on-pastel, var(--primary)); background: var(--paper-shade, var(--inset)); white-space: nowrap; }
+.skill-pill.auto { background: var(--mint, var(--inset)); }
+.skill-pill.manual { background: var(--apricot, var(--inset)); }
+.skill-pill.duplicate { background: var(--rose, var(--inset)); }
+.skill-card-desc { margin: 0 0 .75rem; font-size: .88rem; line-height: 1.48; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; flex: 1; }
+.skill-card-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-top: .55rem; border-top: 1px dashed var(--ink-faint, var(--hairline)); font: 500 .72rem var(--mono); color: var(--secondary); }
+.skill-card-foot .skill-bundle-note { color: var(--primary); font-weight: 600; }
+.skills-empty { padding: 1.75rem; text-align: center; color: var(--secondary); border: 1.5px dashed var(--ink-faint, var(--hairline)); border-radius: 10px; }
+.skill-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .85rem; margin-bottom: .35rem; }
+.skill-title-row h1 { margin: 0; }
+.skill-meta { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: .75rem 1.75rem; margin: 1rem 0; padding: .8rem 1rem; background: var(--paper-shade, var(--inset)); border: 1.3px dashed var(--ink-faint, var(--hairline)); border-radius: 10px; }
+.skill-meta-k { display: block; font: 600 .65rem/1.2 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--secondary); margin-bottom: .2rem; }
+.skill-meta-v { font-size: .86rem; font-weight: 600; color: var(--primary); word-break: break-word; }
+.skill-desc-box { margin: 0 0 1.25rem; padding: .75rem 1rem; background: color-mix(in srgb, var(--lemon, var(--inset)) 30%, var(--paper, var(--panel))); border-left: 3.5px solid var(--ink, var(--accent)); border-radius: 0 8px 8px 0; font-size: .93rem; color: var(--primary); }
+.skill-notice { margin: 0 0 1rem; padding: .65rem .95rem; border: 1.4px solid var(--ink, var(--outline)); border-radius: 9px; font-size: .88rem; color: var(--primary); background: color-mix(in srgb, var(--sky, var(--inset)) 30%, var(--paper, var(--panel))); }
+.skill-notice.warn { background: color-mix(in srgb, var(--rose, var(--inset)) 35%, var(--paper, var(--panel))); }
+.skill-doc-card { margin: 1rem 0 2rem; }
+.skill-doc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding-bottom: .75rem; margin-bottom: 1rem; border-bottom: 1.4px dashed var(--ink-faint, var(--hairline)); }
+.skill-doc-meta { font: 500 .76rem var(--mono); color: var(--secondary); }
+.skill-toggle { display: inline-flex; border: 1.5px solid var(--ink, var(--primary)); border-radius: 8px; overflow: hidden; background: var(--paper-shade, var(--inset)); }
+.skill-toggle button { border: 0; background: none; padding: .28rem .7rem; font: 700 .75rem var(--mono); color: var(--secondary); cursor: pointer; }
+.skill-toggle button[aria-pressed="true"] { background: var(--ink, var(--primary)); color: var(--paper, var(--panel)); }
+.skill-rendered > :first-child { margin-top: 0; }
+.skill-raw { margin: 0; padding: .9rem 1rem; background: var(--code-paper); border: 0; border-radius: 8px; box-shadow: none; font: .78rem/1.6 var(--mono); color: var(--code-ink); white-space: pre-wrap; word-break: break-word; overflow-x: auto; }
+.skill-bundle { margin-bottom: 1.4rem; }
+.skill-bundle h2 { margin: 0 0 .5rem; }
+.skill-bundle-tree { list-style: none; margin: 0; padding: 0; border-left: 0; font: 500 .76rem/1.55 var(--mono); }
+.skill-bundle-tree li { margin: .15rem 0; color: var(--secondary); }
+.skill-bundle-tree li.active { color: var(--primary); font-weight: 700; }
+.skill-bundle-sub { list-style: none; margin: .15rem 0 .3rem .75rem; padding-left: .55rem; border-left: 1.2px dashed var(--ink-faint, var(--hairline)); font-size: .7rem; }
+@media (max-width: 760px) {
+  .skills-grid { grid-template-columns: 1fr; }
+  .skill-meta { grid-template-columns: 1fr; gap: .6rem; }
+}

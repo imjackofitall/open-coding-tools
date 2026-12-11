@@ -9,6 +9,7 @@ import path from "node:path";
 import { drawing, extend, shape } from "../eleventy/index.js";
 import { asAgent } from "./agents.ts";
 import { escapeHtml, frontMatter, header } from "./header.ts";
+import { renderSidebar, type SidebarSubView } from "./sidebar.ts";
 import { terminalChipCss } from "./terminal-chip.ts";
 
 // markdown-it ships no type declarations: these are the parts used here.
@@ -33,7 +34,7 @@ const PAGE_CSS = [
   // No side menu on a plan page, so a drawing wider than the docs column fits it instead of scrolling.
   "figure.diagram.wide .drawing { overflow: visible; } figure.diagram .drawing > svg { width: 100%; height: auto; } .scroll-hint { display: none; }",
   "header.top.mobile-sections { justify-content: flex-start; }",
-  "@media (min-width: 761px) { header.top.mobile-sections { display: none; } .with-sections :is(.side, .toc) { top: 1rem; max-height: calc(100vh - 2rem); } .wrap.with-contents { grid-template-columns: minmax(0, 1fr) 13rem; max-width: 62rem; } .with-contents .toc { display: block; top: 1rem; } }",
+  "@media (min-width: 761px) { header.top.mobile-sections { display: none; } .with-sections :is(.side, .toc) { top: 1rem; max-height: calc(100vh - 2rem); } .with-sections .side.has-views { height: calc(100vh - 2rem); max-height: none; } .wrap.with-contents { grid-template-columns: minmax(0, 1fr) 13rem; max-width: 62rem; } .with-contents .toc { display: block; top: 1rem; } }",
   "@media (max-width: 760px) { .wrap.with-contents { padding: 0 36px; } .with-contents > main { margin: 24px auto 80px; padding: 0; } }",
   ".spec-book { display: contents; } .spec-sheet { display: none; } .spec-sheet.start, .spec-sheet:has(:target) { display: contents; } .spec-book:has(.spec-sheet :target) .spec-sheet.start:not(:has(:target)) { display: none; }",
   ".spec-sheet article { min-width: 0; max-width: var(--measure); padding: 2rem 0 5rem; }",
@@ -113,7 +114,11 @@ export function renderPage(markdown: string, opts: {
   base: string;
   title?: string;
   store?: string;
-  book?: { start: string; pages: readonly { id: string; title: string; html: string; subpage?: boolean }[] };
+  book?: {
+    start: string;
+    pages: readonly { id: string; title: string; html: string; subpage?: boolean; nav?: boolean }[];
+    subViews?: readonly SidebarSubView[];
+  };
 }): string {
   const t = layout();
   const filters = between(t, '<svg class="filters"', "</svg>");
@@ -134,10 +139,19 @@ export function renderPage(markdown: string, opts: {
   const hasPrototype = includes("data-prototype");
   const hasTerminal = includes('class="terminal-preview"');
   const hasChip = includes('class="terminal-chip"');
+  const hasSkills = includes("data-skills-catalogue") || includes("data-skill-doc");
   const contents = data.sidebar === "contents" && /<h[23]>/.test(main);
-  const side = book ? `<nav class="side" id="sections" aria-label="Specifications"><h2>Specifications</h2>${book.pages.map(({ id, title, subpage }) =>
-    `<a href="#${escapeHtml(id)}"${subpage ? ' class="sub"' : ""}${id === book.start ? ' aria-current="page"' : ""}>${escapeHtml(title)}</a>`).join("")}</nav>` : "";
-  const menu = book ? '<button class="menu btn small" type="button" aria-expanded="false" aria-controls="sections"><span>Specifications</span></button>' : "";
+  const subByOverview = new Map((book?.subViews ?? []).map((v) => [v.overviewHref, v]));
+  const side = book ? renderSidebar([{
+    heading: "Specifications",
+    items: book.pages.filter((p) => p.nav !== false).map(({ id, title, subpage }) => {
+      const href = `#${id}`;
+      const subView = subByOverview.get(href);
+      return { href, title, subpage, current: !subView && id === book.start, subView };
+    }),
+  }], { label: "Specifications" }) : "";
+  const scrim = book?.subViews?.length ? '<div class="scrim" aria-hidden="true"></div>' : "";
+  const menu = book ? between(t, '<button class="menu', "</button>").replace('aria-label="Menu"', 'aria-label="Specifications"') : "";
   const wrapped = book || contents;
   const page = `<!doctype html>
 <html lang="en" data-scheme="sketchbook" data-mode="light" data-store="${opts.store ?? "oct.docs"}">
@@ -156,13 +170,13 @@ ${switchable ? `<script>${js("appearance-early.js")}</script>` : ""}
 <body class="dots">
 ${filters}
 ${switchable || menu ? `<header class="top${switchable ? "" : " mobile-sections"}">${menu}${look}</header>` : ""}
-${wrapped ? `<div class="wrap ${book ? "with-sections" : "with-contents"}">${side}` : ""}
+${wrapped ? `<div class="wrap ${book ? "with-sections" : "with-contents"}">${scrim}${side}` : ""}
 ${book
   ? `<main class="spec-book">${book.pages.map(({ id, html }) => `<div class="spec-sheet${id === book.start ? " start" : ""}">${html}</div>`).join("")}</main>`
   : `<main>${header(oldHeading ? { ...data, title: oldHeading[1] } : data)}\n${main}</main>
 ${contents ? '<nav class="toc" aria-label="On this page"><h2>On this page</h2><!--toc--></nav>' : ""}`}
 ${wrapped ? "</div>" : ""}
-<script>${js("appearance.js")}</script>${hasPrototype ? `\n<script>${js("prototype.js")}</script>` : ""}
+<script>${js("appearance.js")}</script>${hasPrototype ? `\n<script>${js("prototype.js")}</script>` : ""}${hasSkills ? `\n<script>${js("skills.js")}</script>` : ""}
 ${plan?.description ? `<script>${js("plan-tabs.js")}</script>` : ""}
 </body>
 </html>

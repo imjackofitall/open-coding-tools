@@ -11,6 +11,7 @@ import { crossings, layers } from "./layers.ts";
 import { problems as sequenceProblems, sequence } from "./sequence.ts";
 import { frontMatter, publishableMarkdown } from "./header.ts";
 import { body, handDrawn, renderPage, unswiped } from "./page.ts";
+import { renderSidebar } from "./sidebar.ts";
 import { components } from "../eleventy/index.js";
 import { MAX_SCREEN_BYTES, readTerminalScreen, withChip } from "./terminal-screen.ts";
 import { terminalRoles } from "./terminal.ts";
@@ -527,4 +528,56 @@ test("DOC-LEGEND-1 a paragraph after a diagram that explains its colours, arrows
     assert.throws(() => body([...seq, legend].join("\n"), root), /followed by a legend[\s\S]*diagram's own labels/, legend);
   assert.doesNotThrow(() => body([...seq, "A plate is a slice's finished work. A taster checks it before it lands."].join("\n"), root));
   assert.doesNotThrow(() => body("Blue is yours, in prose with no diagram before it.", root));
+});
+
+test("book pages with nav: false render as sheets without cluttering the sidebar, and skills markup loads skills.js", () => {
+  const html = renderPage("# Skills\n", {
+    base: root,
+    book: {
+      start: "spec-skills",
+      pages: [
+        { id: "spec-skills", title: "Skills", html: '<article id="spec-skills"><div data-skills-catalogue></div></article>' },
+        { id: "spec-skills-changes", title: "Changes", html: '<article id="spec-skills-changes" data-nav-owner="spec-skills"></article>', subpage: true, nav: false },
+      ],
+    },
+  });
+  const side = /<nav class="side"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+  assert.ok(side.includes('href="#spec-skills"'));
+  assert.ok(!side.includes('href="#spec-skills-changes"'));
+  assert.ok(html.includes('id="spec-skills-changes"'));
+  assert.ok(html.includes('data-skill-filter'));
+  assert.match(html, /<button class="menu" type="button" aria-label="Specifications" aria-expanded="false" aria-controls="sections"><span><svg[^>]*>.*class="menu-open".*class="menu-close"/);
+});
+
+test("renderSidebar emits grouped Skills sub-view, opens on active skill, and tags duplicates", () => {
+  const html = renderSidebar([
+    {
+      heading: "Specifications",
+      items: [
+        { href: "#spec-architecture", title: "Architecture" },
+        {
+          href: "#spec-skills",
+          title: "Skills",
+          subView: {
+            id: "skills",
+            label: "Skills",
+            overviewHref: "#spec-skills",
+            overviewTitle: "Skills catalogue",
+            active: true,
+            groups: [
+              { name: "Repo skills", items: [{ href: "#spec-skills-fast-checks", title: "Fast checks", slug: "fast-checks", tag: ".agents", current: true }] },
+              { name: "Shipped jstack skills", items: [{ href: "#spec-skills-jstack-fast-checks", title: "Fast checks", slug: "fast-checks", tag: "jstack" }] },
+            ],
+          },
+        },
+      ],
+    },
+  ], { label: "Specifications" });
+  assert.match(html, /<nav class="side has-views"[^>]*tabindex="-1">/);
+  assert.match(html, /<div class="view" data-view="sections" hidden>/);
+  assert.match(html, /<button type="button" class="opener" data-open-view="skills" aria-current="true">Skills<span class="meta"><span class="badge">2<\/span>/);
+  assert.match(html, /<div class="view" data-view="skills" data-overview-href="#spec-skills">/);
+  assert.match(html, /<h3>Repo skills<\/h3>.*<span class="tag">\.agents<\/span>.*<h3>Shipped jstack skills<\/h3>.*<span class="tag">jstack<\/span>/);
+  const sectionsView = /<div class="view" data-view="sections"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  assert.ok(!sectionsView.includes("spec-skills-fast-checks"));
 });

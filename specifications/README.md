@@ -29,6 +29,7 @@ Every thing has one name. The [glossary](glossary/README.md) lists them.
 | [Prep](prep/README.md) | Sets up a repository as a kitchen. |
 | [Kitchen display](dashboard/README.md) | Shows kitchen state and runs kitchen commands in a browser. |
 | [Craft](craft/README.md) | How changes are chosen, built, checked and documented. |
+| [Skills](skills/README.md) | Reusable instruction bundles loaded on demand by coding sessions, rendered live from each `SKILL.md`. |
 | [Sketchbook](sketchbook/README.md) | The shared design system and drawings. |
 | [Documentation site](documentation/README.md) | The published guides. |
 

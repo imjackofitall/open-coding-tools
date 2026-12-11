@@ -14,10 +14,12 @@ import { parse as parseYaml } from "yaml";
 import { parseGlossary } from "../js/glossary-parse.js";
 import { agentBadge, asAgent } from "../kit/agents.ts";
 import { details, escapeHtml, publishableMarkdown } from "../kit/header.ts";
+import { highlightCode } from "../kit/highlight.ts";
 import { layers } from "../kit/layers.ts";
 import { prototype } from "../kit/prototype.ts";
 import { requirements } from "../kit/requirements.ts";
 import { sequence } from "../kit/sequence.ts";
+import { renderSidebar } from "../kit/sidebar.ts";
 import { terminalChipCss } from "../kit/terminal-chip.ts";
 import { terminalFigure } from "../kit/terminal-figure.ts";
 
@@ -162,9 +164,14 @@ function noLegends(state) {
 /** The library's Markdown, for the docs site and `jstack doc` alike: component blocks drawn, swipes,
  *  and no legend after a diagram. */
 export function extend(md) {
-  const fence = md.renderer.rules.fence;
-  md.renderer.rules.fence = (tokens, i, opts, env, self) =>
-    components[tokens[i].info.trim()]?.(tokens[i].content, env, `d-block-${i}`) ?? fence(tokens, i, opts, env, self);
+  md.renderer.rules.fence = (tokens, i, _opts, env) => {
+    const info = tokens[i].info.trim();
+    const custom = components[info]?.(tokens[i].content, env, `d-block-${i}`);
+    if (custom !== undefined) return custom;
+    const lang = info.split(/\s+/)[0] ?? "";
+    const cls = lang ? ` class="language-${escapeHtml(lang)}"` : "";
+    return `<pre><code${cls}>${highlightCode(tokens[i].content, lang)}</code></pre>\n`;
+  };
   md.inline.ruler.before("emphasis", "swipe", swipe);
   md.core.ruler.push("no-legends", noLegends);
   return md;
@@ -218,6 +225,55 @@ export default function design(config, options = {}) {
 
   config.addCollection("pages", (c) => c.getAll().filter((p) => p.data.section).sort((a, b) => (a.data.order ?? 99) - (b.data.order ?? 99)));
   config.addFilter("inSection", (pages, id) => pages.filter((p) => p.data.section === id));
+  config.addFilter("renderDocsSidebar", (allPages, sections, currentUrl, currentParent) => {
+    const sidebarSections = [];
+    for (const s of sections) {
+      const inSection = allPages.filter((p) => p.data.section === s.id);
+      if (!inSection.length) continue;
+      const groupedParents = new Map();
+      for (const p of inSection) {
+        if (!Array.isArray(p.data.groups) || !p.data.groups.length) continue;
+        const allowed = new Set(p.data.groups.map((g) => g.id));
+        const children = inSection.filter((c) => c.data.parent === p.url);
+        for (const c of children) {
+          if (!c.data.group || !allowed.has(c.data.group)) {
+            throw new Error(`${c.inputPath}: missing or unknown group "${c.data.group ?? ""}" for parent ${p.url} (expected one of: ${[...allowed].join(", ")})`);
+          }
+        }
+        const label = p.data.nav || p.data.title;
+        groupedParents.set(p.url, {
+          id: slug(label),
+          label,
+          overviewHref: p.url,
+          overviewTitle: p.data.overviewTitle || `${label} overview`,
+          overviewCurrent: p.url === currentUrl,
+          active: p.url === currentUrl || currentParent === p.url,
+          groups: p.data.groups.map((g) => ({
+            name: g.name,
+            items: children.filter((c) => c.data.group === g.id).map((c) => {
+              const title = c.data.nav || c.data.title;
+              return { href: c.url, title, slug: slug(title), current: c.url === currentUrl };
+            }),
+          })),
+        });
+      }
+      const items = [];
+      for (const p of inSection) {
+        if (p.data.parent && groupedParents.has(p.data.parent)) continue;
+        if (p.data.parent && currentUrl !== p.data.parent && currentParent !== p.data.parent) continue;
+        const subView = groupedParents.get(p.url);
+        items.push({
+          href: p.url,
+          title: p.data.nav || p.data.title,
+          subpage: Boolean(p.data.parent),
+          current: !subView && p.url === currentUrl,
+          subView,
+        });
+      }
+      sidebarSections.push({ heading: s.name, items });
+    }
+    return renderSidebar(sidebarSections, { label: "Sections" });
+  });
   config.addFilter("mdUrl", (url) => (url.endsWith("/") ? `${url}index.md` : url.replace(/\.html$/, ".md")));
 
   // One-line Markdown (a page's summary, a glossary definition): `code`, *emphasis* and links render

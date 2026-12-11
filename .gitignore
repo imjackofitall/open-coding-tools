@@ -41,4 +41,6 @@ skills/
 !/jstack/skills/
 !/chipolata/skills/
 !/.agents/skills/
+!/specifications/skills/
+!/docs/pstack/skills/
 .stations/
