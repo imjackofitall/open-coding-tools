@@ -107,7 +107,7 @@ func runPlayPenCookCommand(args []string) int {
 }
 
 func dispatch(args []string) int {
-	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,chiperus,plans,binding,approve,destinations,events,lookup,sign} ..."
+	const usage = "usage: jstack {init,launch,sync,check,hooks,orders,trail,formal,results,mascot,integrate,card,station,canvas,commit,doc,line-check,rehearse,chiperus,plans,binding,approve,destinations,events,lookup,sign} ..."
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -183,7 +183,7 @@ func dispatch(args []string) int {
 			return runChefVerbCLI(args)
 		}
 		return runBunCLI(args)
-	case "card", "canvas", "commit", "doc", "line-check":
+	case "card", "canvas", "commit", "doc", "line-check", "rehearse":
 		return runBunCLI(args)
 	default:
 		fmt.Fprintf(os.Stderr, "%s\njstack: error: no verb %s\n", usage, args[0])

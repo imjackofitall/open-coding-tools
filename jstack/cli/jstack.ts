@@ -1205,6 +1205,14 @@ const VERBS: Record<string, Verb> = {
     help: "every station in one table: its cook, commits ahead of main, uncommitted files, last commit, to-dos and spend; flags quiet and retired cooks; lists landings no taster has passed, oldest first",
     opts: {},
   },
+  rehearse: {
+    help: "run the full three-card rehearsal with real cooks in a disposable kitchen",
+    opts: {
+      kitchen: { type: "string", meta: "PATH", help: "root of the bound source kitchen; default: current directory" },
+      output: { type: "string", meta: "DIR", help: "trusted folder outside both source checkouts; default: ~/Library/Caches" },
+      resume: { type: "string", meta: "DIR", help: "continue a prepared run after signing in to its private Chiperus session" },
+    },
+  },
 };
 
 const synopsis = (name: string, v: Verb) => {
@@ -1329,6 +1337,23 @@ export async function main(argv: string[]): Promise<number> {
   if (!(name in VERBS)) usageError(topUsage(group ? verb : undefined), group ? `${verb} needs one of ${topUsage(verb).split("{")[1].split("}")[0].replaceAll(",", ", ")}` : `no verb ${verb ?? ""}`.trim());
   const a = parse(name, VERBS[name], argv.slice(group ? 2 : 1));
   let env: Envelope;
+  if (verb === "rehearse") {
+    if (a.resume && (a.kitchen || a.output)) usageError(synopsis(name, VERBS[name]), "--resume uses the kitchen and output of that run");
+    const { rehearse } = await import("../harness/rehearsal.ts");
+    try {
+      const result = await rehearse({ kitchen: a.kitchen ?? process.cwd(), output: a.output, resume: a.resume });
+      env = envelope(name, result.ok ? DONE : ISSUES, { folder: result.root }, result.ok ? [] : [err("rehearsal-stopped", result.message, result.next ?? "Read rehearsal-report.html in the rehearsal folder.")], []);
+      if (a.json) console.log(dumps(env));
+      else if (result.ok) console.log(`${result.message}\nReport: ${path.join(result.root, "rehearsal-report.html")}`);
+      else printText(env);
+      return env.exit;
+    } catch (error) {
+      env = envelope(name, COULD_NOT_RUN, null, [err("rehearsal-unavailable", (error as Error).message, "Use a bound kitchen and a disposable output folder.")], []);
+      if (a.json) console.log(dumps(env));
+      else printText(env);
+      return env.exit;
+    }
+  }
   if (verb === "card") {
     const [id, item] = a.positionals;
     const text = a.positionals.slice(1);

@@ -371,6 +371,10 @@ Every error's `fix` is the exact next command to run, not advice. There is no fl
     `live` with the old source retired; at jstack level 1 only a `fixture` binding (`level` otherwise).
 - `bash jstack/test.sh [--at REF]` runs the installed `go-core test` gate. `--at` runs that commit's own
   test script in a detached checkout. `integrate` uses the same installed Core binary.
+- `rehearse [--kitchen PATH] [--output DIR] [--json]` runs Swift, Rust and TypeScript cards in a disposable copy.
+  The report gives each card's path to Done, the deliberately stopped cook's kept commit and first check, or the first
+  failure. If Chiperus needs sign-in, open the private terminal named in the report and use `/auth`.
+  `rehearse --resume DIR [--json]` continues that prepared run without copying any live credentials.
 
 ## dash
 

@@ -1559,7 +1559,7 @@ impl Session {
             },
             Err(e) => match e.downcast::<Refused>() {
                 Ok(r) if r.code == "conflict" => {
-                    if self.closed(row)? {
+                    if self.result_row(row)?.is_some() {
                         Ok(true)
                     } else {
                         Err(r)
@@ -1571,13 +1571,20 @@ impl Session {
         }
     }
 
-    /// Whether the trail at the tip holds a result row for the row's operation, on the row's card.
-    fn closed(&mut self, row: &Value) -> Result<bool> {
+    /// The result at the tip for the same operation and card, if another request already wrote it.
+    fn result_row(&mut self, row: &Value) -> Result<Option<Value>> {
+        let mut result = None;
         self.walk_trail(&row["card"], false, |_, r| {
-            Ok(r["phase"] == "result"
+            if r["phase"] == "result"
                 && r["operation"] == row["operation"]
-                && r["card"] == row["card"])
-        })
+                && r["card"] == row["card"]
+            {
+                result = Some(r);
+                return Ok(true);
+            }
+            Ok(false)
+        })?;
+        Ok(result)
     }
 
     /// Reads the log from the saved place, handling each event and saving the place after it. A reset first has every
@@ -2502,6 +2509,18 @@ impl Session {
     fn trail(&mut self, route: Route, args: &Value) -> Result<Reply> {
         let row: Row = tools::decode_ref(args)?;
         let mut reply = self.forward(route, args)?;
+        if row.phase == "result"
+            && reply
+                .refusal
+                .as_ref()
+                .is_some_and(|refusal| refusal["code"] == "conflict")
+            && let Some(recorded) = self.result_row(args)?
+            && recorded["request"]
+                .as_str()
+                .is_some_and(|request| request != row.request)
+        {
+            return Reply::value(json!({"status":"already-recorded","row":recorded}), true);
+        }
         if reply.success {
             // A test stops Chiperus here, after jstack answered this request and before anything else, by naming it.
             crash_point(&format!("chef-answered:{}", row.request));
@@ -3312,6 +3331,34 @@ esac
         fs::write(home.join("trail.json"), json!([result]).to_string()).unwrap();
         let session = start().unwrap();
         assert!(session.open.is_empty());
+    }
+
+    #[test]
+    fn a_model_result_can_use_the_result_the_host_already_recorded() {
+        let mut f = fixture();
+        fs::write(
+            f.home.join("append"),
+            r#"{"status":"refused","code":"conflict","reason":"Another request wrote it","next":"Use a new ID."}"#,
+        )
+        .unwrap();
+        let mut request = decision();
+        request["phase"] = json!("result");
+        request["result"] = json!("The action succeeded");
+        let mut recorded = request.clone();
+        recorded["request"] = json!("host-result");
+        recorded["result"] = json!("answered: done");
+        recorded["commit"] = json!("confirmed-commit");
+        fs::write(f.home.join("trail.json"), json!([recorded]).to_string()).unwrap();
+        let result = f.call("trail_append", request.clone());
+        assert!(result.success, "{}", result.text);
+        let value: Value = serde_json::from_str(&result.text).unwrap();
+        assert_eq!(value, json!({"status":"already-recorded","row":recorded}));
+
+        request["operation"] = json!("different-operation");
+        assert_eq!(
+            f.call("trail_append", request).refusal.unwrap()["code"],
+            "conflict"
+        );
     }
 
     /// An `open` answer to a row's close on its final event is asked again before the place is saved, so the saved
