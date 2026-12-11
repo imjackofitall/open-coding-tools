@@ -207,3 +207,22 @@ test("R-JSTK-55 ignores live display history ticks while still catching other .s
     (err: unknown) => err instanceof RehearsalFailure && err.step === "Verify live kitchen stayed untouched" && err.output.includes("dash.pid"),
   );
 });
+
+test("rehearsal-report.html renders as a self-contained Sketchbook page with cards, recovery and isolation", async t => {
+  const dir = temporary(t);
+  await rehearsalReport(dir, async () => ({
+    headline: "3 of 3 Done, 1 recovery",
+    kitchen: "rehearsal.test",
+    cards: [{ id: "RHS-2", title: "Rust rehearsal", lane: "done", moves: [{ at: "2026-12-11T06:04:02Z", lane: "idea" }, { at: "2026-12-11T06:05:44Z", lane: "done" }], writerPid: 111, reviewerPid: 222, landed: "956ec5ab94f48326" }],
+    recovery: { point: "owned Rust source written, hand-in withheld", signal: "SIGKILL", pid: 100, at: "2026-12-11T06:04:33Z", commit: "956ec5ab", resumedAllocation: "alloc-2", firstCheck: { outcome: "passed", status: 0, output: "rust: passed\n", at: "2026-12-11T06:04:51Z" } },
+    isolation: { noRemotes: true, differentOwnerKey: true, liveCodeTipUnchanged: true, livePlansTipUnchanged: true, liveCodeStatusUnchanged: true, livePlansStatusUnchanged: true, watchedRootsUnchanged: true, watchedRoots: ["/a", "/b"], keychainNote: "macOS security CLI not invoked." },
+    limits: "Uses a debug Chipolata build.",
+  }));
+  const html = fs.readFileSync(path.join(dir, "rehearsal-report.html"), "utf8");
+  assert.match(html, /data-scheme="sketchbook"/);
+  assert.match(html, /background-color:var\(--paper\)/);
+  assert.match(html, /3 of 3 Done, 1 recovery/);
+  assert.match(html, /Rust rehearsal \(RHS-2\)/);
+  assert.match(html, /956ec5ab/);
+  assert.match(html, /2 watched live directories unchanged/);
+});

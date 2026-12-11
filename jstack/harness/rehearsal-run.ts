@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { renderPage } from "../../packages/design/kit/page.ts";
 export type RehearsalRun = {
   root: string; code: string; plans: string; home: string; keys: string; socket: string;
   bun: string; tmux: string; sourceCode: string; sourcePlans: string; codeRef: string;
@@ -255,6 +256,93 @@ export async function verifyLiveManifest(
 
 export type RehearsalReport = { ok: true; result: object } | { ok: false; failure: RehearsalFailure };
 
+const mdCell = (value: unknown) => String(value ?? "").replaceAll("|", "\\|").replaceAll("\n", " ");
+
+function reportMarkdown(report: RehearsalReport, headline: string, detail: string): string {
+  const lines = [
+    "---",
+    "title: Rehearsal report",
+    "swipe: report",
+    `summary: ${JSON.stringify(headline)}`,
+    "---",
+    "",
+    detail,
+  ];
+  if (!report.ok) {
+    const cmd = report.failure.command.join(" ");
+    lines.push(
+      "",
+      "## What ==stopped==",
+      "",
+      `- **Step:** ${report.failure.step}`,
+      `- **Status:** ${report.failure.status}`,
+      ...(cmd ? [`- **Command:** \`${cmd}\``] : []),
+      "",
+      `<pre><code>${html(report.failure.output)}</code></pre>`,
+    );
+  } else {
+    const r = report.result as Record<string, any>;
+    if (typeof r.limits === "string" && r.limits) {
+      lines.push("", `**What this pass does not show:** ${r.limits}`);
+    }
+    if (Array.isArray(r.cards) && r.cards.length > 0) {
+      lines.push("", "## ==Cards==", "", "| Card | Moves | Writer | Reviewer | Landed |", "|---|---|---|---|---|");
+      for (const c of r.cards) {
+        const first = c.moves?.[0], last = c.moves?.at(-1);
+        const span = first && last ? `${first.lane} to ${last.lane} (${first.at} to ${last.at})` : String(c.lane ?? "");
+        lines.push(`| ${mdCell(`${c.title} (${c.id})`)} | ${mdCell(span)} | PID ${mdCell(c.writerPid)} | PID ${mdCell(c.reviewerPid)} | \`${mdCell(String(c.landed ?? "").slice(0, 7))}\` |`);
+      }
+    }
+    if (r.recovery && typeof r.recovery === "object") {
+      const rec = r.recovery;
+      lines.push(
+        "",
+        "## Rust ==recovery==",
+        "",
+        `- **Stopped:** ${rec.point} (${rec.signal}, PID ${rec.pid}, ${rec.at})`,
+        `- **Kept commit:** \`${rec.commit}\``,
+        `- **Resumed cook:** \`${rec.resumedAllocation}\``,
+        `- **First check:** ${rec.firstCheck?.outcome} (exit ${rec.firstCheck?.status}, ${rec.firstCheck?.at}): \`${String(rec.firstCheck?.output ?? "").trim()}\``,
+      );
+    }
+    if (r.isolation && typeof r.isolation === "object") {
+      const iso = r.isolation;
+      const roots = Array.isArray(iso.watchedRoots) ? iso.watchedRoots.length : 0;
+      const liveClean = iso.liveCodeTipUnchanged && iso.livePlansTipUnchanged && iso.liveCodeStatusUnchanged && iso.livePlansStatusUnchanged;
+      lines.push(
+        "",
+        "## Live ==isolation==",
+        "",
+        `- Separate kitchen (\`${r.kitchen ?? ""}\`), no Git remotes (${iso.noRemotes ? "confirmed" : "no"}), distinct owner key (${iso.differentOwnerKey ? "confirmed" : "no"}).`,
+        `- Live code and Plans tips, working trees and refs unchanged (${liveClean ? "confirmed" : "no"}).`,
+        `- ${roots} watched live directories unchanged (${iso.watchedRootsUnchanged ? "confirmed" : "no"}).`,
+        ...(iso.keychainNote ? [`- ${iso.keychainNote}`] : []),
+      );
+    }
+    lines.push(
+      "",
+      "## Full ==evidence==",
+      "",
+      "<details>",
+      "<summary>Show raw JSON</summary>",
+      "",
+      `<pre><code>${html(JSON.stringify(r, null, 2))}</code></pre>`,
+      "",
+      "</details>",
+    );
+  }
+  lines.push("", "[rehearsal-report.json](rehearsal-report.json)", "");
+  return lines.join("\n");
+}
+
+/** Render a rehearsal report as a self-contained Sketchbook HTML page via packages/design/kit/page.ts. */
+export function renderRehearsalHtml(report: RehearsalReport, base: string): string {
+  const headline = report.ok ? "3 of 3 Done, 1 recovery" : `Stopped at ${report.failure.step}`;
+  const detail = report.ok ? "No action needed for this run. Read the evidence before signing the look check."
+    : report.failure.next ?? "Read the first failure below before retrying.";
+  return renderPage(reportMarkdown(report, headline, detail), { base, title: `Rehearsal · ${headline}` });
+}
+
 /** One report for the run. A failed step rejects the sequence, not just its own line. */
 export async function rehearsalReport(root: string, perform: (step: RehearsalStep) => Promise<object>): Promise<RehearsalReport> {
   let report: RehearsalReport;
@@ -264,13 +352,7 @@ export async function rehearsalReport(root: string, perform: (step: RehearsalSte
     report = { ok: false, failure };
   }
   const headline = report.ok ? "3 of 3 Done, 1 recovery" : `Stopped at ${report.failure.step}`;
-  const detail = report.ok ? "No action needed for this run. Read the evidence before signing the look check."
-    : report.failure.next ?? "Read the first failure below before retrying.";
-  const limitsText = report.ok && "limits" in report.result && typeof report.result.limits === "string" ? report.result.limits : "";
-  const limits = limitsText ? `<p><strong>What this pass does not show:</strong> ${html(limitsText)}</p>` : "";
-  const body = report.ok ? JSON.stringify(report.result, null, 2)
-    : [report.failure.command.join(" "), report.failure.status, report.failure.output].filter(Boolean).join("\n");
   fs.writeFileSync(path.join(root, "rehearsal-report.json"), JSON.stringify({ headline, ...report }, null, 2) + "\n", { mode: 0o600 });
-  fs.writeFileSync(path.join(root, "rehearsal-report.html"), `<!doctype html><meta charset="utf-8"><title>Rehearsal</title><h1>Rehearsal</h1><h2>${html(headline)}</h2><p>${html(detail)}</p>${limits}<pre>${html(body)}</pre><p><a href="rehearsal-report.json">Full evidence</a></p>\n`, { mode: 0o600 });
+  fs.writeFileSync(path.join(root, "rehearsal-report.html"), renderRehearsalHtml(report, root), { mode: 0o600 });
   return report;
 }
