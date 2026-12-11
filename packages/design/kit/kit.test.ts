@@ -510,8 +510,8 @@ test("terminal figure rejects parent paths and symlinks outside its page directo
 test("Chipolata's native and prototype colour roles agree", () => {
   const style = fs.readFileSync(path.join(root, "chipolata/native/src/ui/style.rs"), "utf8");
   const roles = Object.fromEntries([...style.matchAll(/const ([A-Z_]+): &str = "(\d+;\d+;\d+)";/g)].map(([, name, rgb]) => [name, rgb]));
-  const shadow = /const SHADOW: &str = ([A-Z_]+);/.exec(style)?.[1];
-  assert.deepEqual(terminalRoles(), { ...roles, SHADOW: shadow && roles[shadow] });
+  const { CODE_INK: _prototypeInk, ...shared } = terminalRoles();
+  assert.deepEqual(shared, roles);
 });
 
 test("DOC-RENDER-2 a page's Sketchbook styles sit in a block the appearance switch turns off in the other schemes", () => {

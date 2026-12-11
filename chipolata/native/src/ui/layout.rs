@@ -167,10 +167,11 @@ pub(super) fn chrome(
             .max(1)
     };
     let todo_budget = budget.saturating_sub(queue.len() + count);
-    let todo_rows = if state.todos.is_empty() {
-        0
-    } else {
-        (state.todos.len() + 1).min(5).min(todo_budget)
+    let todo_rows = match todo_budget {
+        _ if state.todos.is_empty() => 0,
+        0 => 0,
+        1 | 2 => 1,
+        _ => (state.todos.len() + 2).min(6).min(todo_budget),
     };
     let panels = menu.len() + count + queue.len() + todo_rows;
     let bottom = height - base - panels;
@@ -376,26 +377,30 @@ fn notice_text(
 fn checklist(rows: &mut [String], columns: usize, items: &[Todo], count: usize) {
     let done = items.iter().filter(|i| i.done).count();
     let next = items.iter().position(|i| !i.done);
-    let visible = count - 1;
+    let visible = count.saturating_sub(2);
     let start = next
         .unwrap_or(items.len())
         .saturating_sub(visible / 2)
         .min(items.len() - visible);
     let tint = if next.is_none() { MINT } else { TEXT };
     let label = format!("Tasks · {done}/{} done", items.len());
-    rows[0] = format!(
-        " {}{}{BASE}",
-        paint(tint, true, PAPER),
-        clip(&label, columns - 2)
-    );
-    if visible == 0
-        && let Some(next) = next
-    {
-        let room = (columns - 2).saturating_sub(width(&label) + 3);
-        if room != 0 {
-            let _ = write!(rows[0], " · {}", clip(&one_line(&items[next].task), room));
+    let heading = paint(tint, true, PAPER);
+    if visible == 0 {
+        rows[0] = format!(" {heading}{}{BASE}", clip(&label, columns - 2));
+        if let Some(next) = next {
+            let room = (columns - 2).saturating_sub(width(&label) + 3);
+            if room != 0 {
+                let _ = write!(rows[0], " · {}", clip(&one_line(&items[next].task), room));
+            }
         }
+        return;
     }
+    let edge = paint(EDGE, false, PAPER);
+    let title = clip(&label, columns - 8);
+    rows[0] = format!(
+        " {edge}╭─ {heading}{title}{edge} {}╮{RESET}",
+        "─".repeat(columns - 7 - width(title))
+    );
     for (row, (i, item)) in rows[1..]
         .iter_mut()
         .zip(items.iter().enumerate().skip(start).take(visible))
@@ -408,13 +413,16 @@ fn checklist(rows: &mut [String], columns: usize, items: &[Todo], count: usize) 
         } else {
             ("○", QUIET)
         };
+        let task = one_line(&item.task);
+        let task = clip(&task, columns - 8);
         *row = format!(
-            " {}{mark} {}{}{RESET}",
+            " {edge}│ {}{mark} {}{task}{}{edge} │{RESET}",
             paint(accent, true, PAPER),
             paint(if current { TEXT } else { QUIET }, current, PAPER),
-            clip(&one_line(&item.task), columns - 4)
+            " ".repeat(columns - 8 - width(task))
         );
     }
+    rows[count - 1] = format!(" {edge}╰{}╯{RESET}", "─".repeat(columns - 4));
 }
 
 /// A managed cook stopped by a failed check reads Blocked rather than Done.

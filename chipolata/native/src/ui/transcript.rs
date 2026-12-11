@@ -260,6 +260,77 @@ fn diff(line: &str, review: bool) -> String {
     }
 }
 
+fn diff_row(text: [&str; 2], widths: [usize; 2], ink: [&str; 2], review: bool) -> String {
+    let mut row = String::new();
+    for (i, &line) in text.iter().enumerate() {
+        if i == 1 {
+            let _ = write!(row, " {}│{RESET} ", fg(EDGE));
+        }
+        let limit = widths[i];
+        let clipped = width(line) > limit;
+        let shown = if clipped { clip(line, limit - 1) } else { line };
+        if !line.is_empty() {
+            if review {
+                row.push_str(&bg(CODE_PAPER));
+            }
+            let _ = write!(
+                row,
+                "{}{shown}{}{RESET}",
+                fg(ink[i]),
+                if clipped { "…" } else { "" }
+            );
+        }
+        if i == 0 {
+            spaces(&mut row, limit - width(shown) - usize::from(clipped));
+        }
+    }
+    row
+}
+
+fn split_diff(text: &str, columns: usize, review: bool) -> Vec<String> {
+    let left = (columns - 3) / 2;
+    let widths = [left, columns - 3 - left];
+    let mut rows = vec![diff_row(["Before", "After"], widths, [QUIET; 2], false)];
+    let mut old = Vec::new();
+    let mut new = Vec::new();
+    for line in text.lines().chain(std::iter::once("")) {
+        match line.as_bytes().first() {
+            Some(b'-') => old.push(line),
+            Some(b'+') => new.push(line),
+            _ => {
+                for i in 0..old.len().max(new.len()) {
+                    let before = old.get(i).copied().unwrap_or("");
+                    let after = new.get(i).copied().unwrap_or("");
+                    // A preview may shorten a line. Approval always shows the entire patch.
+                    if review && (width(before) > widths[0] || width(after) > widths[1]) {
+                        let before = wrap(before, widths[0]);
+                        let after = wrap(after, widths[1]);
+                        for row in 0..before.len().max(after.len()) {
+                            rows.push(diff_row(
+                                [
+                                    before.get(row).map_or("", String::as_str),
+                                    after.get(row).map_or("", String::as_str),
+                                ],
+                                widths,
+                                [REMOVE, ADD],
+                                true,
+                            ));
+                        }
+                    } else {
+                        rows.push(diff_row([before, after], widths, [REMOVE, ADD], review));
+                    }
+                }
+                old.clear();
+                new.clear();
+                if !line.is_empty() {
+                    rows.extend(wrap(&diff(line, review), columns));
+                }
+            }
+        }
+    }
+    rows
+}
+
 fn layout_block(rows: &mut Vec<String>, columns: usize, block: &Block, previous: Option<Message>) {
     let kind = block.kind;
     let text = clean(block.text.trim_end_matches('\n'));
@@ -277,35 +348,39 @@ fn layout_block(rows: &mut Vec<String>, columns: usize, block: &Block, previous:
     if let Some(title) = kind.title() {
         rows.push(format!(" {}\x1b[1m{title}{RESET}", fg(TEXT)));
     }
-    let body = if let Some(file) = &block.file {
-        file_label(file)
-    } else {
-        match kind {
-            Message::Tool => format!("{}· {text}{RESET}", fg(QUIET)),
-            Message::Diff | Message::Review => text
-                .split('\n')
-                .map(|line| diff(line, kind == Message::Review))
-                .collect::<Vec<_>>()
-                .join("\n"),
-            Message::Grant => text
-                .split('\n')
-                .map(|line| match line.split_once(" · ") {
-                    Some((label, rest)) => format!("{}{label} · {}{rest}", fg(QUIET), fg(TEXT)),
-                    None => format!("{}{line}", fg(TEXT)),
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            _ => text.into_owned(),
-        }
-    };
     let inset = matches!(kind, Message::Grant | Message::Update)
         || kind == Message::Diff && previous == Some(Message::Update);
-    let columns = columns - if inset { 6 } else { 3 };
-    let lines = wrap(body.trim_end_matches('\n'), columns);
+    let room = columns - if inset { 6 } else { 3 };
+    let lines = if columns >= 80 && matches!(kind, Message::Diff | Message::Review) {
+        split_diff(&text, room, kind == Message::Review)
+    } else {
+        let body = if let Some(file) = &block.file {
+            file_label(file)
+        } else {
+            match kind {
+                Message::Tool => format!("{}· {text}{RESET}", fg(QUIET)),
+                Message::Diff | Message::Review => text
+                    .split('\n')
+                    .map(|line| diff(line, kind == Message::Review))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                Message::Grant => text
+                    .split('\n')
+                    .map(|line| match line.split_once(" · ") {
+                        Some((label, rest)) => format!("{}{label} · {}{rest}", fg(QUIET), fg(TEXT)),
+                        None => format!("{}{line}", fg(TEXT)),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => text.into_owned(),
+            }
+        };
+        wrap(body.trim_end_matches('\n'), room)
+    };
     let inner = if kind == Message::Grant {
         lines.iter().map(|line| cells(line)).max().unwrap_or(0)
     } else {
-        columns
+        room
     };
     for line in lines {
         if !inset {
@@ -929,6 +1004,27 @@ mod tests {
             "{}",
             rows.join("\n")
         );
+    }
+
+    #[test]
+    fn wide_change_previews_clamp_but_approval_keeps_every_cell() {
+        let text = format!("-{}old ending\n+{}new ending\n", "界".repeat(30), "x".repeat(60));
+        let preview = printed(&[(Message::Diff, &text)], 100);
+        assert!(preview.iter().any(|row| {
+            row.split_once('│')
+                .is_some_and(|(old, new)| old.trim_end().ends_with('…') && new.ends_with('…'))
+        }));
+        assert_eq!(shown(&preview, "ending"), 0);
+
+        let approval = printed(&[(Message::Review, &text)], 100);
+        assert_eq!(shown(&approval, "old ending"), 1);
+        assert_eq!(shown(&approval, "new ending"), 1);
+        assert!(approval.iter().all(|row| width(row) <= 100));
+
+        let narrow = printed(&[(Message::Diff, "-before\n+after\n")], 56);
+        assert!(narrow.iter().all(|row| !row.contains('│')));
+        assert_eq!(shown(&narrow, "-before"), 1);
+        assert_eq!(shown(&narrow, "+after"), 1);
     }
 
     /// A guard, not a regression: these rows never went through Markdown, and must not start to.

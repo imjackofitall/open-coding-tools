@@ -10,6 +10,7 @@
   --paper: #1C2430;       /* app canvas */
   --paper-shade: #323E41; /* app inset (light paper-shade is the app's light inset too) */
   --paper-deep: #0A0E14;  /* the offset under a surface: darker than paper, like light's */
+  --terminal-shadow: #252525;
   --grid-dot: #273140;    /* as faint against dark paper as light's dots are against light */
   --ink: #FBF9F1;         /* app primary */
   --ink-soft: #C4CFD3;    /* app secondary */

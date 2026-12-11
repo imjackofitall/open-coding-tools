@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 export type SketchbookTerminalPalette = {
-  paper: string; paperShade: string; paperDeep: string; ink: string; inkOnPastel: string; strongInk: string; rail: string;
+  paper: string; paperShade: string; paperDeep: string; shadow: string; ink: string; inkOnPastel: string; strongInk: string; rail: string;
   mint: string; lilac: string; sky: string; rose: string;
 };
 
@@ -21,6 +21,7 @@ export function sketchbookDark(): SketchbookTerminalPalette {
     paper: rgb(dark, "paper"),
     paperShade: rgb(dark, "paper-shade"),
     paperDeep: rgb(dark, "paper-deep"),
+    shadow: rgb(dark, "terminal-shadow"),
     ink: rgb(dark, "ink-soft"),
     inkOnPastel: rgb(docs, "ink-on-pastel"),
     strongInk: rgb(dark, "ink"),
@@ -51,7 +52,7 @@ export function terminalRoles(): Record<TerminalRole, string> {
     PAPER: dark.paper,
     CANVAS: dark.paperDeep,
     RAISED: dark.paperShade,
-    SHADOW: dark.paperDeep,
+    SHADOW: dark.shadow,
     TEXT: dark.strongInk,
     QUIET: dark.ink,
     EDGE: dark.rail,
